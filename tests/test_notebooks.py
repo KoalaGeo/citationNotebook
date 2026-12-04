@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from citations import citation_text, cli
+from citations import citation_text, cli, db
 from citations import http as citations_http
 
 from test_pipeline import FakeFormatter, World
@@ -26,15 +26,22 @@ NOTEBOOKS = [
     "nerc_dataset_citations_overton.ipynb",
     "nerc_dataset_citations_merge_results.ipynb",
 ]
-# Bookkeeping that differs between any two runs: when they ran, and the order the
-# harvests were numbered in (`all` harvests the sources at the same time).
-RUN_FIELDS = ("latest_run_id", "good_run_id", "good_finished_at", "age_days")
+# Bookkeeping that differs between any two runs: the order the harvests were
+# numbered in (`all` harvests the sources at the same time) and how old each
+# harvest was when it was published. Every timestamp is frozen (see fake_apis).
+RUN_FIELDS = ("latest_run_id", "good_run_id", "age_days")
 
 
 @pytest.fixture(autouse=True)
 def fake_apis(monkeypatch):
-    """Every HTTP client talks to the fake world, and citation strings come from a fake formatter."""
+    """Every HTTP client talks to the fake world, citation strings come from a fake formatter, and the clock is frozen.
+
+    The clock is frozen because the results record when things happened to the
+    second (when each work was fetched, when the manifest was written), and two
+    runs one after the other would differ there.
+    """
     world = World()
+    monkeypatch.setattr(db, "now_iso", lambda: "2026-12-06T23:00:00Z")
     monkeypatch.setattr(citations_http, "HttpClient", lambda *args, **kwargs: world.client())
     monkeypatch.setattr(cli, "HttpClient", lambda *args, **kwargs: world.client())
     monkeypatch.setattr(citation_text, "_session", lambda: FakeFormatter())
@@ -56,13 +63,12 @@ def run_notebook(name, **parameters):
 
 
 def published(results):
-    """Every published file's contents, with the manifest's run bookkeeping left out."""
+    """Every published file's contents, with the manifest's run numbering and ages left out."""
     files = {}
     for path in sorted(results.rglob("*")):
         if path.is_file():
             files[str(path.relative_to(results))] = path.read_bytes()
     manifest = json.loads(files.pop("v4/manifest.json"))
-    manifest.pop("generated_at")
     for info in manifest["sources"].values():
         for field in RUN_FIELDS:
             info.pop(field)
