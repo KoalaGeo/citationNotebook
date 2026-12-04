@@ -18,11 +18,25 @@ Each stage is a Jupyter notebook, run weekly by a GitHub Action with [papermill]
 
 The three source stages each read `nerc_datacite_dois.json`, which also standardises the data centre names. The merge stage reads their `.pkl` files, so it uses whatever the source stages last committed. Each Action can also be run by hand from the Actions tab.
 
+The inventory stage checks that it found every DOI DataCite reports for `bl.nerc`. The DataCite stage takes the citations DataCite counts for each cited dataset, including those recorded with the article as subject (citations from journal reference lists, which Crossref deposits as "article references dataset").
+
+**A failed stage keeps the previous results.** Each source stage refuses to write results that are empty, that hold more than 20% fewer dataset/publication pairs than the results it last committed, or for which more than 2% of its requests failed (`citations_fun/checkResults.py`). The notebook then fails, the Action commits nothing, and the run is annotated with the reason. The inventory stage does the same when it finds fewer DOIs than DataCite reports. When a drop is real, run the source's Action by hand and tick `accept_drop`.
+
 The merge stage:
-- removes duplicate citations (same dataset DOI and publication DOI)
-- filters out comments and replies on preprints, peer reviews, EGUsphere abstracts, GBIF downloads, and publications that pre-date the dataset (see `Results/v3/filtered_out_df.csv`)
-- adds a formatted citation string for each publication
+- counts only citations and supplements of a dataset by a work that is not itself a NERC dataset (`citations_fun/relationClasses.py`); similarity recommendations, versions and parts, documentation and links between NERC datasets are not counted
+- removes duplicate citations (same dataset and publication, however the DOI or URL is written)
+- filters out self-links, comments and replies on preprints, peer reviews, EGU General Assembly abstracts (EGUsphere preprints are kept), GBIF downloads, publications two or more years older than the dataset, and links to datasets no longer in the inventory
+- writes everything it does not count to `Results/v3/filtered_out_df.csv`
+- maps publication types to Crossref's vocabulary
+- adds a formatted citation string for each publication, or a link to it when there is nothing to build one from
 - keeps the `date_added` of citations already present in the previous results.
+
+### Settings
+
+| Name | Kind | Needed for |
+|---|---|---|
+| `OVERTON_API_KEY` | repository secret | the Overton stage, which fails without it |
+| `CITATIONS_MAILTO` | repository variable, optional | a contact email sent with DataCite and doi.org requests, which earns higher rate limits |
 
 ## Running locally
 
@@ -32,6 +46,13 @@ papermill nerc_dataset_citations_scholix.ipynb executed_notebooks/nerc_dataset_c
 ```
 
 Run from the repository root, since the notebooks use paths relative to it. The helper functions are in `citations_fun/`. A full run of all stages takes several hours. `inspect_results.ipynb` is for checking the results by hand.
+
+The tests run offline, with fakes in place of every API, and run on every pull request (`.github/workflows/tests.yml`):
+
+```
+pip install -r requirements.txt pytest
+pytest tests
+```
 
 ## Output
 
