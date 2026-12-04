@@ -33,6 +33,12 @@ def filterCitations(nerc_citations_df):
     filtered_out_parts.append(df[not_citation])
     df = df[~not_citation]
 
+    # Datasets no longer in the inventory: no data centre or title to publish them
+    # under (they were written to the CSV, but left out of the JSON).
+    not_in_inventory = df["data_title"].isna()
+    filtered_out_parts.append(df[not_in_inventory])
+    df = df[~not_in_inventory]
+
     # 0. Self-links: the "citing" work is the dataset itself.
     is_self = df["pub_doi"].astype(str).str.lower() == df["data_doi"].astype(str).str.lower()
     filtered_out_parts.append(df[is_self])
