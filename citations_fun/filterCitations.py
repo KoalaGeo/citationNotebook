@@ -1,5 +1,7 @@
 import pandas as pd
 
+from citations_fun.relationClasses import is_counted
+
 # A publication this many years or more older than the dataset is excluded.
 PREDATES_TOLERANCE_YEARS = 2
 
@@ -22,6 +24,14 @@ def filterCitations(nerc_citations_df):
     """
     df = nerc_citations_df.copy()
     filtered_out_parts = []
+
+    # Not a citation: similarity recommendations, versions and parts,
+    # documentation, links between two NERC datasets, and relations where the
+    # dataset is the one citing or derived. Only citations and supplements of the
+    # dataset are counted (see citations_fun/relationClasses.py); every link was.
+    not_citation = ~is_counted(df)
+    filtered_out_parts.append(df[not_citation])
+    df = df[~not_citation]
 
     # 0. Self-links: the "citing" work is the dataset itself.
     is_self = df["pub_doi"].astype(str).str.lower() == df["data_doi"].astype(str).str.lower()
