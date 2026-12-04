@@ -9,7 +9,7 @@ def row(**kw):
     """One merged citation row; keyword arguments override the defaults."""
     base = {"data_doi": "10.5285/d", "pub_doi": "10.1/w", "pub_title": "A study", "pub_type": "journal-article",
             "publicationYear": "2021", "data_publication_year": 2020.0, "relation_type": "is-referenced-by",
-            "source_id": "datacite-crossref"}
+            "source_id": "datacite-crossref", "data_title": "A dataset"}
     base.update(kw)
     return base
 
@@ -60,3 +60,9 @@ def test_links_that_are_not_citations_are_filtered_out(kw):
     """Similarity, version, dataset-to-dataset and outgoing links are not counted, but kept on record."""
     kept, filtered = kept_and_filtered(row(**kw))
     assert kept == [] and len(filtered) == 1
+
+
+def test_a_dataset_no_longer_in_the_inventory_is_filtered_out():
+    """A link whose dataset has no inventory details (no title) is kept on record, not published."""
+    kept, filtered = kept_and_filtered(row(data_title=None), row(pub_doi="10.1/ok", data_title="A dataset"))
+    assert kept == ["10.1/ok"] and filtered == ["10.1/w"]
