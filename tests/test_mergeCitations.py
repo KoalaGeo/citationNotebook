@@ -40,3 +40,12 @@ def test_url_case_variants_of_one_page_are_one_citation():
     overton = pd.DataFrame({"data_doi": ["10.5285/d"], "pub_doi": ["https://rand.org/RR2695.html"], "source_id": ["overton"]})
     merged = mc.merge_citation_dfs([datacite, overton])
     assert merged["pub_doi"].tolist() == ["https://rand.org/rr2695.html"]
+
+
+def test_a_work_with_no_citation_string_gets_a_link():
+    """Empty citation strings become the work's doi.org or own URL; real ones are untouched."""
+    df = pd.DataFrame({"pub_doi": ["10.1/a", "https://gov.example/p.pdf", "10.1/b"],
+                       "pub_citation_str": ["", None, "Smith (2020). A paper."]})
+    out = mc.fill_missing_citations(df)
+    assert out["pub_citation_str"].tolist() == ["https://doi.org/10.1/a", "https://gov.example/p.pdf",
+                                                "Smith (2020). A paper."]
