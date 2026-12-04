@@ -48,3 +48,15 @@ def test_included(kw):
     """Preprints, works a year older than the data and works with no year are kept."""
     kept, filtered = kept_and_filtered(row(**kw))
     assert len(kept) == 1 and filtered == []
+
+
+@pytest.mark.parametrize("kw", [
+    dict(relation_type="IsRelatedTo/hasamongtopnsimilardocuments", source_id="scholex"),
+    dict(relation_type="IsRelatedTo/isnewversionof", source_id="scholex"),
+    dict(relation_type="IsRelatedTo/cites", source_id="scholex", pub_doi="10.5285/another-dataset"),
+    dict(relation_type="IsRelatedTo/issourceof", source_id="scholex"),
+])
+def test_links_that_are_not_citations_are_filtered_out(kw):
+    """Similarity, version, dataset-to-dataset and outgoing links are not counted, but kept on record."""
+    kept, filtered = kept_and_filtered(row(**kw))
+    assert kept == [] and len(filtered) == 1
