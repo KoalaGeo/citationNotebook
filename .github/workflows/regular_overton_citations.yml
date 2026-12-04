@@ -2,6 +2,11 @@ name: Get citations from Overton
 
 on:
   workflow_dispatch:
+    inputs:
+      accept_drop:
+        description: "Accept a drop of more than 20% in this source's links, when you have checked it is real"
+        type: boolean
+        default: false
   schedule:
     - cron: "0 12 * * 0"  # Run every Sunday at 12pm (UTC)
 
@@ -25,6 +30,8 @@ jobs:
       - name: Run Jupyter Notebook
         env:
           PYTHONUNBUFFERED: "1" # Forces Python to print immediately without buffering
+          CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
+          OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
         run: |
 
           papermill nerc_dataset_citations_overton.ipynb executed_notebooks/nerc_dataset_citations_overton_executed.ipynb --log-output --log-level INFO # nerc_dataset_citations_part1_executed.ipynb # keep "_executed.ipynb" to see errors

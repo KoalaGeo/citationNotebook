@@ -1,11 +1,31 @@
 # functions to harvest nerc dataset citations from Overton
-import requests, time, json
+import os, re, requests, time, json
 import pandas as pd
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from citations_fun.checkResults import write_stage_results
+
+def redact(text):
+    """Hide the API key in a URL or error message before it is printed.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        The text with ``api_key=...`` replaced by ``api_key=***``.
+    """
+    return re.sub(r"(api_key=)[^&\s]+", r"\1***", str(text))
+
+
 def getOvertonCitations(nerc_datacite_dois_df):
-    api_key = "3c7b1a-849d90-77f9da"
+    # The key comes from the OVERTON_API_KEY environment variable (a repository
+    # secret in the Action). It used to be written here, so the old key is in the
+    # git history and should be rotated.
+    api_key = os.environ.get("OVERTON_API_KEY")
+    if not api_key:
+        raise RuntimeError("OVERTON_API_KEY is not set; add it as a repository secret. "
+                           "Not writing results, so the previous ones are kept.")
     
     session = requests.Session()
     retries = Retry(
@@ -29,14 +49,12 @@ def getOvertonCitations(nerc_datacite_dois_df):
         set_response.raise_for_status()
         set_data = set_response.json()
     except requests.RequestException as e:
-        print(f"Failed to generate set: {e}")
-        return []
+        # Returning nothing here used to publish "no Overton citations"; fail instead.
+        raise RuntimeError(f"Failed to generate the Overton DOI set: {redact(e)}") from None
 
     if 'set' not in set_data:
-        print(f"Error generating set: {set_data.get('error', 'Unknown error')}")
-        if 'warnings' in set_data:
-            print(f"Warnings: {set_data['warnings']}")
-        return []
+        raise RuntimeError(f"Error generating the Overton DOI set: {set_data.get('error', 'Unknown error')} "
+                           f"{set_data.get('warnings', '')}")
 
     overton_set_id = set_data['set']
     print(f"Successfully generated set ID: {overton_set_id}")
@@ -66,8 +84,9 @@ def getOvertonCitations(nerc_datacite_dois_df):
             search_url = page_data.get('query', {}).get('next_page_url')
             
         except requests.RequestException as e:
-            print(f"Error fetching page data: {e}")
-            break
+            # Stopping here used to keep the pages fetched so far: a short result
+            # published as if it were complete. Fail the stage instead.
+            raise RuntimeError(f"Error fetching Overton results: {redact(e)}") from None
 
         elapsed = time.time() - start
         
@@ -76,6 +95,35 @@ def getOvertonCitations(nerc_datacite_dois_df):
             time.sleep(1.05 - elapsed)
             
     return results
+
+
+def explode_highlights(documents_df, known_dois):
+    """One row per NERC dataset each Overton document cites.
+
+    Args:
+        documents_df: Overton documents, with their ``highlights`` lists.
+        known_dois: Lower-case DOIs of the NERC datasets.
+
+    Returns:
+        The documents, repeated once per distinct cited NERC dataset, with
+        ``type`` (the highlight's relation, ``references`` by default) and
+        ``doi`` (lower case) columns. Highlights of DOIs outside the inventory
+        are left out.
+    """
+    rows = []
+    for doc in documents_df.to_dict(orient="records"):
+        seen = set()
+        highlights = doc.get("highlights")
+        for highlight in highlights if isinstance(highlights, list) else []:
+            if not isinstance(highlight, dict) or not highlight.get("doi"):
+                continue
+            doi = str(highlight["doi"]).strip().lower()
+            if doi in seen or doi not in known_dois:
+                continue
+            seen.add(doi)
+            rows.append({**doc, "type": highlight.get("type") or "references", "doi": doi})
+    print(f"{len(documents_df)} documents, {len(rows)} citations of NERC datasets")
+    return pd.DataFrame(rows, columns=list(documents_df.columns) + ["type", "doi"])
 
 
 def processOvertonResults(results):
@@ -87,16 +135,14 @@ def processOvertonResults(results):
     overton_df_sub = overton_df[['title', 'authors', 'published_on', 'document_url', 'highlights', 'source', 'overton_policy_document_series']]
 
 
-    # extract relation type and data doi from highlights column dictionaries
-    extracted_highlights = overton_df_sub["highlights"].apply(
-        lambda x: {
-            "type": x[0]["type"] if isinstance(x, list) and len(x) > 0 else None,
-            "doi": x[0]["doi"] if isinstance(x, list) and len(x) > 0 else None,
-        }
-    )
-    # Turn the Series of dicts into a DataFrame and join to the original
-    extracted_highlights_df = pd.DataFrame(extracted_highlights.tolist())
-    overton_df_sub = overton_df_sub.join(extracted_highlights_df)
+    # NERC dataset DOIs, to keep only the highlights that cite one of them
+    with open("Results/intermediate_data/nerc_datacite_dois.json") as f:
+        nerc_datacite_dois = json.load(f)
+    nerc_datacite_dois_df = pd.DataFrame(nerc_datacite_dois)
+
+    # One row per NERC dataset each document cites. Only the first highlight was
+    # read before, so a document citing several NERC datasets credited only one.
+    overton_df_sub = explode_highlights(overton_df_sub, set(nerc_datacite_dois_df["data_doi"].str.lower()))
 
     # extract title from source dictionary to get pub_publisher
     overton_df_sub["pub_publisher"] = overton_df_sub["source"].apply(
@@ -111,10 +157,7 @@ def processOvertonResults(results):
     overton_df_sub = overton_df_sub.rename(columns = cols)
 
     # merge with nerc_datacite_dois_df before writing to latest_results_overton.csv
-    with open("Results/intermediate_data/nerc_datacite_dois.json") as f:
-        nerc_datacite_dois = json.load(f)
-    nerc_datacite_dois_df = pd.DataFrame(nerc_datacite_dois)
-
+    nerc_datacite_dois_df = nerc_datacite_dois_df.assign(data_doi=nerc_datacite_dois_df["data_doi"].str.lower())
     overton_df_merged = overton_df_sub.merge(
         nerc_datacite_dois_df,
         left_on='data_doi',
@@ -137,9 +180,12 @@ def processOvertonResults(results):
     # Sort rows to minimize git diffs and reset the index
     overton_df_merged = overton_df_merged.sort_values(by=['data_doi', 'pub_doi']).reset_index(drop=True)
     
-    # write to file
-    overton_df_merged.to_csv("Results/intermediate_data/latest_results_overton.csv", index= False)
-    overton_df_merged.to_pickle("Results/intermediate_data/latest_results_overton.pkl")
+    # write to file, unless the results are empty or have far fewer links than
+    # last time (citations_fun/checkResults.py)
+    write_stage_results(overton_df_merged,
+                        "Results/intermediate_data/latest_results_overton.csv",
+                        "Results/intermediate_data/latest_results_overton.pkl",
+                        "Overton")
 
 
     return overton_df_merged
