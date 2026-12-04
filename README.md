@@ -38,6 +38,10 @@ The merge stage:
 | `OVERTON_API_KEY` | repository secret | the Overton stage, which fails without it |
 | `CITATIONS_MAILTO` | repository variable, optional | a contact email sent with DataCite and doi.org requests, which earns higher rate limits |
 
+### Test runs on a branch or fork
+
+`.github/workflows/full_run.yml` runs every stage on the branch you choose and keeps the results (`Results/v3`, the stages' results and the executed notebooks) as a run artifact. It never commits. Start it from the Actions tab: "Full run (results as artifacts only)", then Run workflow, then pick the branch. GitHub only shows the button for workflows on the default branch. On a fork, enable Actions and add the `OVERTON_API_KEY` secret first.
+
 ## Running locally
 
 ```
