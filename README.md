@@ -1,47 +1,67 @@
 # NERC Data Centre Citations
 
-Collects citations of datasets published by the NERC Environmental Data Service (EDS) data centres from open APIs, merges and filters them, and publishes the results in `Results/v3/`, which the EDS citations API ingests.
+Collects the links between datasets published by the NERC Environmental Data Service (EDS) data centres (DataCite client `bl.nerc`) and the works that cite or relate to them, from DataCite, Scholexplorer, Overton and Crossref. It classifies each link, and publishes the results in `Results/v4` and, for the EDS citation API, in `Results/v3`.
 
-This is not a complete list of every citation, and some of the citations it finds are wrong.
+This is not a census of every citation. It covers what those sources expose openly.
 
 ## How it runs
 
-Each stage is a Jupyter notebook, run with [papermill](https://papermill.readthedocs.io/) by one GitHub Action, `.github/workflows/weekly_citations.yml`, every Sunday from 00:17 UTC. It runs the tests, then the inventory, then the DataCite, Scholexplorer, Overton and Crossref stages at the same time, then the merge, each as a separate job. A full run takes about two hours. The last job commits what every stage that succeeded produced back to `main`, in one commit. The executed copy of each notebook is saved in `executed_notebooks/`; for a stage that failed, it is kept with the run, as the artifact `failed-<stage>-<run id>`, which is where to look for errors.
+Each stage is a Jupyter notebook, run weekly by its own GitHub Action with [papermill](https://papermill.readthedocs.io/). The notebooks run the stages of the `citations` package in `citations/`. The executed copy of each notebook is saved in `executed_notebooks/`, which is where to look for errors.
 
-| Stage (job) | Notebook | Output |
-|---|---|---|
-| NERC dataset DOIs from DataCite (`inventory`) | `nerc_dataset_DOIs.ipynb` | `Results/intermediate_data/nerc_datacite_dois.json` |
-| DataCite citation events (`sources`, `dataCite`) | `nerc_dataset_citations_dataCite.ipynb` | `Results/intermediate_data/latest_results_dataCite.csv` / `.pkl` |
-| Scholexplorer, Scholix v3 (`sources`, `scholex`) | `nerc_dataset_citations_scholix.ipynb` | `Results/intermediate_data/latest_results_scholex.csv` / `.pkl` |
-| Overton policy documents (`sources`, `overton`) | `nerc_dataset_citations_overton.ipynb` | `Results/intermediate_data/latest_results_overton.csv` / `.pkl` |
-| Crossref data citations (`sources`, `crossref`) | `nerc_dataset_citations_crossref.ipynb` | `Results/intermediate_data/latest_results_crossref.csv` / `.pkl` |
-| Merge, filter, citation strings (`merge`) | `nerc_dataset_citations_merge_results.ipynb` | `Results/v3/latest_results.csv` / `.json`, `Results/v3/filtered_out_df.csv` |
+| Stage (Action) | Notebook | Sunday, UTC | Does |
+|---|---|---|---|
+| NERC dataset DOIs from DataCite | `nerc_dataset_DOIs.ipynb` | 00:00 | Every DOI of `bl.nerc`, checked against DataCite's own total |
+| Get citations from DataCite | `nerc_dataset_citations_dataCite.ipynb` | 02:00 | The citations DataCite counts for each cited dataset, including journal reference lists, and the relations in the datasets' own metadata |
+| Get citations from Scholexplorer | `nerc_dataset_citations_scholix.ipynb` | 04:00 | Every Scholix link to each dataset, with its relation |
+| Get citations from Crossref | `nerc_dataset_citations_crossref.ipynb` | 08:00 | Crossref's data citations |
+| Get citations from Overton | `nerc_dataset_citations_overton.ipynb` | 12:00 | Policy documents, one link for every NERC dataset each one cites |
+| Merge, filter and publish the citations | `nerc_dataset_citations_merge_results.ipynb` | 23:00 | Citing-work metadata and citation strings, one classified link per dataset and citing work, the guards, and `Results/v4` and `Results/v3` |
 
-The four source stages each read `nerc_datacite_dois.json`, which also standardises the data centre names, and the merge reads their `.pkl` files: from this run for the stages that succeeded, otherwise as last committed. The Action can also be run by hand from the Actions tab ("Weekly citations", Run workflow), choosing which source stages to run; the inventory and the merge always run. It commits only on the default branch.
+The stages share a SQLite store (`data/citations.sqlite`), which the Actions carry from one stage to the next, and from week to week, in the Actions cache. It is never committed. Each Action can also be run by hand from the Actions tab. The stages queue rather than overlap.
 
-The inventory stage checks that it found every DOI DataCite reports for `bl.nerc`, and keeps each record's related identifiers. The DataCite stage takes the citations DataCite counts for each cited dataset, including those recorded with the article as subject (citations from journal reference lists, which Crossref deposits as "article references dataset"). It drops the events whose link is no longer in DataCite's records: DataCite keeps an event after the record it came from changes, so a link a data centre had replaced or removed was still counted (`citations_fun/checkEvents.py`).
+**A failed stage never replaces good data.** A harvest only replaces the previous one when it succeeds. A harvest with more than 2% failed requests is *partial* and the next run resumes it. A harvest that lost more than 20% of its links is *rejected*. Publishing is refused, and the previous results stay, when:
+- the inventory, DataCite or Scholexplorer has no successful harvest in the last 8 days;
+- a required source lost more than 20% of its links since the last published results;
+- DataCite's harvest is incomplete for more than 5% of DataCite-cited datasets.
 
-**A failed stage keeps the previous results.** Each source stage refuses to write results that are empty, that hold more than 20% fewer dataset/publication pairs than the results it last committed, or for which more than 2% of its requests failed (`citations_fun/checkResults.py`). The notebook then fails, that stage's results are not committed, and the run is annotated with the reason; the other stages carry on, using the results already committed for the failed one. The inventory stage does the same when it finds fewer DOIs than DataCite reports. The merge stage refuses to replace `Results/v3` with results holding more than 20% fewer citations than the last committed ones. Failing tests stop the run before anything is fetched.
-
-**When a drop is real**, run "Weekly citations" by hand (Actions tab, Run workflow), choose the sources, and tick `accept_drop`: it accepts the drop in the source stages and in the merge. The first run after a change to what is counted needs it. The first run of this version publishes about a fifth fewer citations than before, because similarity links, versions and parts, and the same work cited twice are no longer counted; that is close to the 20% limit, so tick it.
-
-The merge stage:
-- counts only citations and supplements of a dataset, by any work, another NERC dataset included, as DataCite's `citationCount` counts them (`citations_fun/relationClasses.py`); similarity recommendations, versions and parts, and documentation are not counted
-- removes duplicate citations (same dataset and publication, however the DOI or URL is written: in any case, with or without doi.org or a trailing slash, with a doubled DOI prefix such as `10.1016/10.1111/...`, or as an OpenAIRE, handle or PubMed id or a link to it); when a source reports the same pair more than once, a citation wins over any other relation; a publisher's URL holding the DOI (`https://pubs.acs.org/doi/10.1021/...`) is the same work as the DOI
-- counts a work cited in two forms once, in its best form: a preprint beside the article it became (an ESSD discussion paper and the final paper, an EGUsphere preprint), or a record without a DOI (OpenAIRE, a handle) beside the work's DOI. Two rows are the same work when their titles match and their authors have a surname in common; two published works, or two preprints, are never merged
-- gives a work with no DOI a link: a handle, PubMed or PMC id becomes a link to it, and an OpenAIRE record a link to its OpenAIRE page
-- filters out self-links, comments and replies on preprints, peer reviews, EGU General Assembly abstracts (EGUsphere preprints are kept), GBIF downloads, publications two or more years older than the dataset, and links to datasets no longer in the inventory
-- writes everything it does not count to `Results/v3/filtered_out_df.csv`
-- maps publication types to Crossref's vocabulary
-- adds a formatted citation string for each publication, or a link to it when there is nothing to build one from
-- keeps the `date_added` of citations already present in the previous results.
+A failed or blocked stage fails its Action and opens an issue labelled `citations-pipeline`. When a drop in links is real, run the source's Action by hand with `accept_drop` ticked, and the merge's with the source named in `accept_drop`. `force` publishes despite a guard and records that in `manifest.json`.
 
 ### Settings
 
 | Name | Kind | Needed for |
 |---|---|---|
-| `OVERTON_API_KEY` | repository secret | the Overton stage, which fails without it |
-| `CITATIONS_MAILTO` | repository variable, optional | a contact email sent with DataCite, Crossref and doi.org requests, which earns higher rate limits (the Crossref stage takes about 40 minutes with it, about 2 hours without) |
+| `OVERTON_API_KEY` | repository secret | Overton; it is skipped without it |
+| `CITATIONS_MAILTO` | repository variable, optional | a contact email for the Crossref and DataCite polite pools, which allow more requests |
+
+## What is counted
+
+A **link** is one dataset and one citing work, with every source that reported it. Each link gets a relation class:
+
+- **Counted:** `citation` and `supplement` links.
+- **Published but not counted:** `documentation`, `other`, `dataset-link` (the citing work is itself a NERC dataset), `version-or-part` and `similarity` (Scholexplorer's recommendations). These are related links.
+
+A link is **excluded**, but still published with its reason, when:
+- it is a self-link;
+- it is a comment or reply, or a peer review;
+- it is an EGU General Assembly abstract (EGUsphere preprints are counted);
+- it is a GBIF download;
+- the work was issued two or more years before the dataset.
+
+## Output
+
+`Results/v4`:
+
+| File | One row per |
+|---|---|
+| `datasets.csv`, `datasets.json` | `bl.nerc` DOI, cited or not |
+| `links.csv`, `links.jsonl` | dataset × citing work, with `relation_class`, `counted`, `status`, `exclusion_reason`, `sources`, `first_seen` and `last_seen` |
+| `works.csv`, `works.json` | citing work, with its metadata and citation text |
+| `reconciliation.csv` | dataset, compared with DataCite's own `citationCount` |
+| `manifest.json` | run: each source's status and age, the counts, the guard results, and the sha256 of every file |
+
+`Results/v3` keeps the shape and types the EDS citation API reads: the same columns in the same order, the same encodings, the JSON on one line, `data_publication_year` as a float, and placeholder text instead of empty values. It holds the counted links (`latest_results.csv`, `.json`) and the excluded ones (`filtered_out_df.csv`). Section 1c of `inspect_results.ipynb` checks the format against upstream's files.
+
+`Results/v1` and `Results/v2` hold earlier versions of the results and are no longer updated.
 
 ### Test runs on a branch or fork
 
@@ -51,34 +71,22 @@ The merge stage:
 
 ```
 pip install -r requirements.txt
-papermill nerc_dataset_citations_scholix.ipynb executed_notebooks/nerc_dataset_citations_scholix_executed.ipynb
+export CITATIONS_MAILTO=you@example.org   # optional
+papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb
 ```
 
-Run from the repository root, since the notebooks use paths relative to it. The helper functions are in `citations_fun/`. A full run of all stages takes several hours. `inspect_results.ipynb` is for checking the results by hand.
+Run from the repository root, in the order above. A first run on an empty store fetches every citing work's metadata and takes much longer than later runs. `python -m citations status` shows what ran and which harvest each source is using. `python -m citations all` runs every stage in one go and publishes the same results.
 
-The tests run offline, with fakes in place of every API, and run on every pull request (`.github/workflows/tests.yml`):
+`inspect_results.ipynb` validates and summarises the published results (`pip install -e ".[notebook]"`).
+
+## Tests
 
 ```
-pip install -r requirements.txt pytest
-pytest tests
+pytest
 ```
 
-## Output
-
-`Results/v3/latest_results.csv` has one row per citation, with these columns:
-
-`data_doi`, `data_publisher`, `data_title`, `data_publication_year`, `data_authors`, `relation_type_id`, `publication_doi`, `publication_title`, `publication_date`, `publication_authors`, `citation_event_source`, `pub_publisher`, `publication_type`, `publicationYear`, `PubCitationStr`, `data_doi_url`, `publication_doi_url`, `date_added`
-
-`Results/v3/latest_results.json` holds the same records, grouped under the data centre (`data_publisher`) as the top-level key.
-
-`citation_event_source` is the source that found the citation: `datacite-crossref`, `datacite-related`, `datacite-url`, `crossref` and `datacite` from DataCite (its events' sources), `scholex`, `overton`, or `crossref-datacitations` for Crossref's data citations (new).
-
-`Results/v1/` and `Results/v2/` hold earlier versions of the results. The pipeline no longer updates them.
+The tests are offline: fakes stand in for every API. `tests/test_notebooks.py` runs the six notebooks one after another, and `python -m citations all`, on the same fake APIs and checks they publish identical files. `.github/workflows/tests.yml` runs the tests on every pull request.
 
 ## Authors
 
-Matthew Nichols (UKCEH)
-
-## Acknowledgements
-
-The Crossref functions were adapted from the demo notebooks in the Crossref [rest-api-doc](https://github.com/CrossRef/rest-api-doc) repository.
+Matthew Nichols (UKCEH) wrote the original pipeline. The Crossref functions were adapted from the demo notebooks in the Crossref [rest-api-doc](https://github.com/CrossRef/rest-api-doc) repository.
