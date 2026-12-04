@@ -31,6 +31,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1" # Forces Python to print immediately without buffering
           CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
+          CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}  # optional: a contact email earns higher rate limits
         run: |
 
           papermill nerc_dataset_citations_scholix.ipynb executed_notebooks/nerc_dataset_citations_scholix_executed.ipynb --log-output --log-level INFO # nerc_dataset_citations_part1_executed.ipynb # keep "_executed.ipynb" to see errors
