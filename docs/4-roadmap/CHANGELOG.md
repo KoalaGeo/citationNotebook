@@ -13,6 +13,7 @@ updated: 2026-11-26
 - Every module, class and function in `citations/` has a Google-style docstring (Args, Returns, Raises), ready for mkdocstrings; every test says what it checks.
 - `docs/`: these pages. The README is now a short landing page that links to them.
 - `AGENTS.md`: a guide for anyone (person or tool) changing the code.
+- `.github/workflows/full_run.yml`: run the whole pipeline on any branch or fork, by hand, with the results kept as a run artifact and never committed.
 
 No change in behaviour.
 

@@ -1,0 +1,128 @@
+name: Full run (results as artifacts only)
+
+# Runs the whole pipeline (`python -m citations all`) on the branch you choose,
+# on this repository or a fork, and keeps the results as a run artifact. It
+# never commits, so it is safe on a feature branch. Start it from the Actions
+# tab: "Full run (results as artifacts only)", Run workflow, then pick the
+# branch. (GitHub only shows the button for workflows on the default branch; the
+# run uses this file as it is on the branch you pick.)
+#
+# `force` (ticked by default here) publishes even if a guard fails, recording the
+# guards' problems in manifest.json, so a test run always has results to look at.
+#
+# The store is kept in the Actions cache for each branch, apart from the weekly
+# run's store, so a run stopped by the job's time limit carries on from where it
+# stopped when re-run. Tick fresh_store to start from an empty store, as the
+# first upstream run will.
+#
+# The artifact "full-run-<branch>-<run id>" holds Results/v4, Results/v3, the
+# store, the DataCite snapshot and the run's status.
+#
+# Needs the secret OVERTON_API_KEY (Overton is skipped without it) and, optionally,
+# the variable CITATIONS_MAILTO. Unlike citations.yml with CITATIONS_BRANCH, it
+# needs no other repository variables.
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh_store:
+        description: "Start from an empty store rather than this branch's last full run"
+        type: boolean
+        default: false
+      force:
+        description: "Publish even if a guard fails (recorded in manifest.json)"
+        type: boolean
+        default: true
+      skip:
+        description: "Sources not to harvest, space separated: datacite scholexplorer overton crossref"
+        type: string
+        default: ""
+      accept_drop:
+        description: "Sources whose drop of more than 20% in links is real, space separated"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-run-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PYTHONUNBUFFERED: "1"
+      CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
+      OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      FORCE: ${{ inputs.force }}
+      SKIP: ${{ inputs.skip }}
+      ACCEPT_DROP: ${{ inputs.accept_drop }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -e ".[test]"
+
+      - name: Run the tests
+        run: pytest
+
+      - name: Name the cache and artifact
+        id: name
+        run: |
+          slug="${GITHUB_REF_NAME//\//-}"
+          echo "cache=full-run-db-${slug}" >> "$GITHUB_OUTPUT"
+          echo "artifact=full-run-${slug}-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this branch's full-run store
+        if: ${{ !inputs.fresh_store }}
+        uses: actions/cache/restore@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ steps.name.outputs.cache }}-${{ github.run_id }}
+          restore-keys: ${{ steps.name.outputs.cache }}-
+
+      - name: Run the pipeline
+        run: |
+          args=(all --save-snapshot data/datacite_snapshot.json.gz)
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          for list in "$SKIP" "$ACCEPT_DROP"; do
+            if ! [[ "$list" =~ ^[a-z\ ]*$ ]]; then echo "::error::Invalid source list: $list"; exit 1; fi
+          done
+          if [ -n "$SKIP" ]; then read -r -a skip <<< "$SKIP"; args+=(--skip "${skip[@]}"); fi
+          if [ -n "$ACCEPT_DROP" ]; then read -r -a accept <<< "$ACCEPT_DROP"; args+=(--accept-drop "${accept[@]}"); fi
+          set +e
+          python -m citations "${args[@]}"
+          code=$?
+          set -e
+          python -m citations status | tee full-run-status.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "python -m citations ${args[*]}: exit code $code" >> full-run-status.txt
+          exit $code
+
+      - name: Save this branch's full-run store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ steps.name.outputs.cache }}-${{ github.run_id }}
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            Results/v4
+            Results/v3
+            data/citations.sqlite
+            data/datacite_snapshot.json.gz
+            full-run-status.txt
+          if-no-files-found: warn
+          retention-days: 30
