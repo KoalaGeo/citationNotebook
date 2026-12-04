@@ -76,7 +76,7 @@ def published(results):
 
 
 def test_every_notebook_has_a_parameters_cell():
-    """papermill needs a cell tagged "parameters" in each notebook to inject the Action's inputs."""
+    """Each notebook has a cell tagged "parameters", which papermill needs to inject the inputs."""
     for name in NOTEBOOKS:
         cells = json.loads((ROOT / name).read_text(encoding="utf-8"))["cells"]
         assert any("parameters" in c["metadata"].get("tags", []) for c in cells), name
