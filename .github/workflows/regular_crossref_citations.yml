@@ -1,0 +1,37 @@
+name: Get citations from Crossref
+
+# Runs nerc_dataset_citations_crossref.ipynb with papermill (see run_notebook.yml). The stages share one
+# SQLite store, so they queue rather than overlap.
+
+on:
+  workflow_dispatch:
+    inputs:
+      accept_drop:
+        description: "Accept a drop of more than 20% in crossref's links, when you have checked it is real"
+        type: boolean
+        default: false
+      no_resume:
+        description: "Start the harvest afresh instead of resuming an unfinished one"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 8 * * 0"  # Run every Sunday at 8am (UTC)
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: citations-store
+  cancel-in-progress: false
+
+jobs:
+  run:
+    uses: ./.github/workflows/run_notebook.yml
+    secrets: inherit
+    with:
+      notebook: nerc_dataset_citations_crossref.ipynb
+      commit_paths: executed_notebooks/nerc_dataset_citations_crossref_executed.ipynb
+      commit_message: "Regular action, Crossref harvest"
+      accept_drop: ${{ inputs.accept_drop && 'crossref' || '' }}
+      resume: ${{ !inputs.no_resume }}

@@ -1,42 +1,43 @@
-name: Merge citation results, get citation string and final processing
+name: Merge, filter and publish the citations
+
+# Runs nerc_dataset_citations_merge_results.ipynb with papermill (see
+# run_notebook.yml): citing-work metadata and citation strings, the merge, the
+# guards and, if they pass, Results/v4 and Results/v3. The stages share one
+# SQLite store, so they queue rather than overlap.
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even if a guard fails (recorded in manifest.json)"
+        type: boolean
+        default: false
+      accept_drop:
+        description: "Sources whose drop of more than 20% in links is real, space separated: datacite scholexplorer overton crossref"
+        type: string
+        default: ""
   schedule:
     - cron: "0 23 * * 0"  # Run every Sunday at 11pm (UTC)
 
 permissions:
   contents: write
-    
+  issues: write
+
+concurrency:
+  group: citations-store
+  cancel-in-progress: false
+
 jobs:
-  run-notebook:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-
-      - name: Set up Python
-        uses: actions/setup-python@v3
-
-      - name: Install dependencies
-        run: pip install papermill ipython ipykernel pandas==2.3.3 requests numpy
-        
-      - name: Run Jupyter Notebook
-        env:
-          PYTHONUNBUFFERED: "1" # Forces Python to print immediately without buffering
-        run: |
-
-          papermill nerc_dataset_citations_merge_results.ipynb executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb --log-output --log-level INFO  # nerc_dataset_citations_part1_executed.ipynb # keep "_executed.ipynb" to see errors
-
-
-      - name: Commit and push results
-        run: |
-          git config --global user.email "actions@github.com"
-          git config --global user.name "GitHub Actions"
-          git add "Results/v3/latest_results.csv" "Results/v3/filtered_out_df.csv" "Results/v3/latest_results.json" "nerc_dataset_citations_merge_results.ipynb" "executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb"
-          git commit -m "Regular action, updates latest_results_nerc_citations csv and json files"
-          git push https://github.com/NERC-EDS/citationNotebook.git main
-
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  run:
+    uses: ./.github/workflows/run_notebook.yml
+    secrets: inherit
+    with:
+      notebook: nerc_dataset_citations_merge_results.ipynb
+      commit_paths: Results/v4 Results/v3 executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb
+      commit_message: "Regular action, publishes Results/v4 and Results/v3"
+      artifact_paths: |
+        data/citations.sqlite
+        Results/v4
+        Results/v3
+      force: ${{ inputs.force == true }}
+      accept_drop: ${{ inputs.accept_drop || '' }}

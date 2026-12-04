@@ -1,0 +1,144 @@
+name: Run a pipeline notebook
+
+# Called by each stage's workflow (regular_*.yml). Runs the stage's notebook with
+# papermill against the SQLite store, which is carried from one stage to the next,
+# and from week to week, in the Actions cache. If the cache has been evicted the
+# inventory notebook starts a new store; the other stages then fail until it has
+# run, and publishing is refused, so the previous results stay as they were.
+
+on:
+  workflow_call:
+    inputs:
+      notebook:
+        description: "The notebook to run, e.g. nerc_dataset_citations_scholix.ipynb"
+        type: string
+        required: true
+      commit_paths:
+        description: "Space-separated paths to commit when the notebook succeeds"
+        type: string
+        required: true
+      commit_message:
+        type: string
+        required: true
+      artifact_paths:
+        description: "Space-separated paths to keep as a run artifact for 30 days"
+        type: string
+        default: ""
+      accept_drop:
+        description: "Sources whose drop of more than 20% in links is real, space separated"
+        type: string
+        default: ""
+      force:
+        type: boolean
+        default: false
+      resume:
+        type: boolean
+        default: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PYTHONUNBUFFERED: "1"
+      CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
+      OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      NOTEBOOK: ${{ inputs.notebook }}
+      ACCEPT_DROP: ${{ inputs.accept_drop }}
+      FORCE: ${{ inputs.force }}
+      RESUME: ${{ inputs.resume }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the tests
+        run: pytest
+
+      - name: Restore the SQLite store
+        uses: actions/cache/restore@v4
+        with:
+          path: data/citations.sqlite
+          key: citations-db-${{ github.run_id }}
+          restore-keys: citations-db-
+
+      - name: Run the notebook
+        run: |
+          if ! [[ "$ACCEPT_DROP" =~ ^[a-z\ ]*$ ]]; then echo "::error::Invalid accept_drop list"; exit 1; fi
+          name=$(basename "$NOTEBOOK" .ipynb)
+          set +e
+          papermill "$NOTEBOOK" "executed_notebooks/${name}_executed.ipynb" \
+            -p accept_drop "$ACCEPT_DROP" -p force "$FORCE" -p resume "$RESUME" \
+            --log-output --log-level INFO
+          code=$?
+          set -e
+          python -m citations status | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Save the SQLite store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/citations.sqlite
+          key: citations-db-${{ github.run_id }}
+
+      - name: Keep files for inspection
+        if: always() && inputs.artifact_paths != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.workflow }}-${{ github.run_id }}
+          path: ${{ inputs.artifact_paths }}
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Keep the executed notebook of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: executed-notebook-${{ github.run_id }}
+          path: executed_notebooks/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Commit and push results
+        env:
+          COMMIT_PATHS: ${{ inputs.commit_paths }}
+          COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $COMMIT_PATHS
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git commit -m "$COMMIT_MESSAGE"
+          # Take in anything pushed to the branch while this ran.
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Report a failed run
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create citations-pipeline --color B60205 --description "Weekly citations run" --force
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          body=$(printf '%s failed, or publishing was blocked by a guard. The previous results were kept.\n\nRun: %s\n\n```\n%s\n```\n' \
+            "${{ github.workflow }}" "$run_url" "$(python -m citations status 2>&1 | tail -40)")
+          open=$(gh issue list --label citations-pipeline --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --label citations-pipeline --title "Weekly citations run failed" --body "$body"
+          fi
