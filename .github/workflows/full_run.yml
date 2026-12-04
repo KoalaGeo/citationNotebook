@@ -1,31 +1,47 @@
 name: Full run (results as artifacts only)
 
-# Runs every stage notebook on the branch you choose, on this repository or a
-# fork, and keeps the results as a run artifact. It never commits, so it is safe
-# on a feature branch. Start it from the Actions tab: "Full run (results as
-# artifacts only)", Run workflow, then pick the branch. (GitHub only shows the
-# button for workflows on the default branch; the run uses this file as it is on
-# the branch you pick.)
+# Runs every stage notebook, in order, on the branch you choose, on this
+# repository or a fork, and keeps the results as a run artifact. It never
+# commits, so it is safe on a feature branch. Start it from the Actions tab:
+# "Full run (results as artifacts only)", Run workflow, then pick the branch.
+# (GitHub only shows the button for workflows on the default branch; the run uses
+# this file as it is on the branch you pick.)
 #
-# The stages run as separate jobs, each with GitHub's 6-hour limit, and pass
-# their files to the next as artifacts, as the weekly Actions pass them through
-# git. DataCite, Scholexplorer and Overton run at the same time. A source stage
-# that fails, or refuses its results, leaves the committed results in use for the
-# merge, as on a weekly run.
+# Like `python -m citations all`, a stage that fails doesn't stop the run: the
+# merge notebook's guards decide whether to publish. `force` (ticked by default
+# here) publishes anyway, recording the guards' problems in manifest.json, so a
+# test run always has results to look at.
 #
-# The artifact "full-run-<branch>-<run id>" holds Results/v3, the stages' results
-# in Results/intermediate_data and the executed notebooks.
+# The store is kept in the Actions cache for each branch, apart from the weekly
+# runs' store, so a run stopped by the job's time limit carries on from where it
+# stopped when re-run. Tick fresh_store to start from an empty store, as the
+# first weekly run will.
 #
-# Needs the secret OVERTON_API_KEY (Overton fails without it) and, optionally, the
-# variable CITATIONS_MAILTO.
+# The artifact "full-run-<branch>-<run id>" holds Results/v4, Results/v3, the
+# executed notebooks, the store, the DataCite snapshot and the run's status.
+#
+# Needs the secret OVERTON_API_KEY (Overton is skipped without it) and, optionally,
+# the variable CITATIONS_MAILTO.
 
 on:
   workflow_dispatch:
     inputs:
-      accept_drop:
-        description: "Accept a drop of more than 20% in a source's links"
+      fresh_store:
+        description: "Start from an empty store rather than this branch's last full run"
         type: boolean
         default: false
+      force:
+        description: "Publish even if a guard fails (recorded in manifest.json)"
+        type: boolean
+        default: true
+      skip:
+        description: "Sources not to harvest, space separated: datacite scholexplorer overton crossref"
+        type: string
+        default: ""
+      accept_drop:
+        description: "Sources whose drop of more than 20% in links is real, space separated"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,118 +50,91 @@ concurrency:
   group: full-run-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  PYTHONUNBUFFERED: "1"
-  CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
-  CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
-
 jobs:
-  inventory:
+  full-run:
     runs-on: ubuntu-latest
     timeout-minutes: 340
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt pytest
-      - run: pytest -q tests
-      - name: Run nerc_dataset_DOIs.ipynb
-        run: papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb --log-output --log-level INFO
-      - name: Keep the stage's files
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-inventory-${{ github.run_id }}
-          path: |
-            Results/intermediate_data/nerc_datacite_dois.json
-            executed_notebooks/nerc_dataset_DOIs_executed.ipynb
-          retention-days: 7
-
-  sources:
-    needs: inventory
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - stage: dataCite
-            notebook: nerc_dataset_citations_dataCite
-            results: latest_results_dataCite
-          - stage: scholex
-            notebook: nerc_dataset_citations_scholix
-            results: latest_results_scholex
-          - stage: overton
-            notebook: nerc_dataset_citations_overton
-            results: latest_results_overton
     env:
+      PYTHONUNBUFFERED: "1"
+      CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
       OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      FORCE: ${{ inputs.force }}
+      SKIP: ${{ inputs.skip }}
+      ACCEPT_DROP: ${{ inputs.accept_drop }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Use this run's inventory
-        uses: actions/download-artifact@v4
-        with:
-          name: stage-inventory-${{ github.run_id }}
-      - name: Run ${{ matrix.notebook }}.ipynb
-        run: papermill ${{ matrix.notebook }}.ipynb executed_notebooks/${{ matrix.notebook }}_executed.ipynb --log-output --log-level INFO
-      - name: Keep the stage's results
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-${{ matrix.stage }}-${{ github.run_id }}
-          path: |
-            Results/intermediate_data/${{ matrix.results }}.csv
-            Results/intermediate_data/${{ matrix.results }}.pkl
-            executed_notebooks/${{ matrix.notebook }}_executed.ipynb
-          retention-days: 7
-      - name: Keep the executed notebook of a failed stage
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-${{ matrix.stage }}-${{ github.run_id }}
-          path: executed_notebooks/${{ matrix.notebook }}_executed.ipynb
-          retention-days: 7
 
-  merge:
-    needs: [inventory, sources]
-    # Runs even when a source failed: the merge then uses that source's committed results.
-    if: always() && needs.inventory.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
-      - name: Use this run's stage results
-        uses: actions/download-artifact@v4
-        with:
-          pattern: stage-*-${{ github.run_id }}
-          merge-multiple: true
-      - name: Run nerc_dataset_citations_merge_results.ipynb
-        run: |
-          echo "Stage results from this run:"; ls -l Results/intermediate_data
-          papermill nerc_dataset_citations_merge_results.ipynb executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb --log-output --log-level INFO
-      - name: Name the artifact
-        if: always()
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the tests
+        run: pytest
+
+      - name: Name the cache and artifact
         id: name
-        run: echo "artifact=full-run-${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+        run: |
+          slug="${GITHUB_REF_NAME//\//-}"
+          echo "cache=full-run-db-${slug}" >> "$GITHUB_OUTPUT"
+          echo "artifact=full-run-${slug}-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this branch's full-run store
+        if: ${{ !inputs.fresh_store }}
+        uses: actions/cache/restore@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ steps.name.outputs.cache }}-${{ github.run_id }}
+          restore-keys: ${{ steps.name.outputs.cache }}-
+
+      - name: Run the notebooks
+        run: |
+          for list in "$SKIP" "$ACCEPT_DROP"; do
+            if ! [[ "$list" =~ ^[a-z\ ]*$ ]]; then echo "::error::Invalid source list: $list"; exit 1; fi
+          done
+          failed=""
+          run() {
+            papermill "$1.ipynb" "executed_notebooks/$1_executed.ipynb" \
+              -p accept_drop "$ACCEPT_DROP" -p force "$FORCE" --log-output --log-level INFO \
+              || failed="$failed $1"
+          }
+          run nerc_dataset_DOIs
+          for pair in datacite:nerc_dataset_citations_dataCite scholexplorer:nerc_dataset_citations_scholix \
+                      crossref:nerc_dataset_citations_crossref overton:nerc_dataset_citations_overton; do
+            source="${pair%%:*}"
+            if [[ " $SKIP " == *" $source "* ]]; then echo "Skipping $source"; continue; fi
+            run "${pair#*:}"
+          done
+          run nerc_dataset_citations_merge_results
+          python -m citations status | tee full-run-status.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$failed" ]; then
+            echo "::warning::These notebooks failed:$failed"
+            echo "Failed notebooks:$failed" >> full-run-status.txt
+          fi
+          # Fail the run only if nothing was published.
+          if [[ "$failed" == *nerc_dataset_citations_merge_results* ]]; then exit 1; fi
+
+      - name: Save this branch's full-run store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ steps.name.outputs.cache }}-${{ github.run_id }}
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.name.outputs.artifact }}
           path: |
+            Results/v4
             Results/v3
-            Results/intermediate_data
             executed_notebooks
+            data/citations.sqlite
+            data/datacite_snapshot.json.gz
+            full-run-status.txt
+          if-no-files-found: warn
           retention-days: 30
