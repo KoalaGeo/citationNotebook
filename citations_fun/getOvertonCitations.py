@@ -4,6 +4,8 @@ import pandas as pd
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from citations_fun.checkResults import write_stage_results
+
 def getOvertonCitations(nerc_datacite_dois_df):
     api_key = "3c7b1a-849d90-77f9da"
     
@@ -29,14 +31,12 @@ def getOvertonCitations(nerc_datacite_dois_df):
         set_response.raise_for_status()
         set_data = set_response.json()
     except requests.RequestException as e:
-        print(f"Failed to generate set: {e}")
-        return []
+        # Returning nothing here used to publish "no Overton citations"; fail instead.
+        raise RuntimeError(f"Failed to generate the Overton DOI set: {e}") from None
 
     if 'set' not in set_data:
-        print(f"Error generating set: {set_data.get('error', 'Unknown error')}")
-        if 'warnings' in set_data:
-            print(f"Warnings: {set_data['warnings']}")
-        return []
+        raise RuntimeError(f"Error generating the Overton DOI set: {set_data.get('error', 'Unknown error')} "
+                           f"{set_data.get('warnings', '')}")
 
     overton_set_id = set_data['set']
     print(f"Successfully generated set ID: {overton_set_id}")
@@ -66,8 +66,9 @@ def getOvertonCitations(nerc_datacite_dois_df):
             search_url = page_data.get('query', {}).get('next_page_url')
             
         except requests.RequestException as e:
-            print(f"Error fetching page data: {e}")
-            break
+            # Stopping here used to keep the pages fetched so far: a short result
+            # published as if it were complete. Fail the stage instead.
+            raise RuntimeError(f"Error fetching Overton results: {e}") from None
 
         elapsed = time.time() - start
         
@@ -137,9 +138,12 @@ def processOvertonResults(results):
     # Sort rows to minimize git diffs and reset the index
     overton_df_merged = overton_df_merged.sort_values(by=['data_doi', 'pub_doi']).reset_index(drop=True)
     
-    # write to file
-    overton_df_merged.to_csv("Results/intermediate_data/latest_results_overton.csv", index= False)
-    overton_df_merged.to_pickle("Results/intermediate_data/latest_results_overton.pkl")
+    # write to file, unless the results are empty or have far fewer links than
+    # last time (citations_fun/checkResults.py)
+    write_stage_results(overton_df_merged,
+                        "Results/intermediate_data/latest_results_overton.csv",
+                        "Results/intermediate_data/latest_results_overton.pkl",
+                        "Overton")
 
 
     return overton_df_merged
