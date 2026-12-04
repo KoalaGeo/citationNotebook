@@ -92,3 +92,24 @@ def carry_date_added(new_df, old_results, today=None):
     new_df["date_added"] = keys(new_df["data_doi"], new_df["publication_doi"]).map(date_map).values
     new_df["date_added"] = new_df["date_added"].fillna(today or str(date.today()))
     return new_df
+
+
+def fill_missing_citations(df):
+    """Give a citation with no citation string a link to the work instead.
+
+    Some works have nothing to build a citation from (often a web page a data
+    centre linked to), and their citation string was left empty.
+
+    Args:
+        df: Citations with ``pub_doi`` and ``pub_citation_str``.
+
+    Returns:
+        `df` with each empty ``pub_citation_str`` set to the work's link: its
+        doi.org URL, or its own URL.
+    """
+    df = df.copy()
+    empty = df["pub_citation_str"].isna() | (df["pub_citation_str"].astype(str).str.strip() == "")
+    links = df["pub_doi"].map(lambda x: f"https://doi.org/{x}" if str(x).startswith("10.") else x)
+    df.loc[empty, "pub_citation_str"] = links[empty]
+    print(f"{int(empty.sum())} citations with no citation string get a link to the work")
+    return df
