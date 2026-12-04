@@ -19,6 +19,8 @@ import time
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from citations_fun.checkResults import check_error_rate
+
 SCHOLIX_V3_BASE = "https://api.scholexplorer.openaire.eu/v3/Links"
 
 # Column contract kept identical to the previous version so the downstream
@@ -78,10 +80,13 @@ def getScholixCitations(dataCite_df, scholix_base=SCHOLIX_V3_BASE, relation=None
     session.mount("http://", adapter)
 
     scholexInfo = []
+    errors = 0      # datasets whose links could not be fetched
+    queried = 0
 
     for doi in list(dataCite_df["data_doi"]):
         if not isinstance(doi, str) or not doi.strip():
             continue
+        queried += 1
 
         page = 0
         total_pages = 1  # updated from the first response
@@ -93,13 +98,16 @@ def getScholixCitations(dataCite_df, scholix_base=SCHOLIX_V3_BASE, relation=None
                 r = session.get(scholix_base, params=params, timeout=timeout)
                 if r.status_code != 200:
                     print(f"Status {r.status_code} for {doi} (page {page})")
+                    errors += 1
                     break
                 payload = r.json()
             except requests.RequestException as e:
                 print(f"Request error for {doi} (page {page}): {e}")
+                errors += 1
                 break
             except ValueError:
                 print(f"Non-JSON response for {doi} (page {page})")
+                errors += 1
                 break
 
             total_links = payload.get("totalLinks", 0) or 0
@@ -144,6 +152,10 @@ def getScholixCitations(dataCite_df, scholix_base=SCHOLIX_V3_BASE, relation=None
             page += 1
             if delay:
                 time.sleep(delay)
+
+    # A dataset whose links could not be fetched used to be skipped silently, so
+    # an outage published as "no citations". Refuse the results instead.
+    check_error_rate(errors, queried, "Scholexplorer")
 
     scholex_df = pd.DataFrame(scholexInfo, columns=COLUMN_NAMES)
 
