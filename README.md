@@ -65,7 +65,7 @@ A link is **excluded**, but still published with its reason, when:
 
 ### Test runs on a branch or fork
 
-`.github/workflows/full_run.yml` runs every stage on the branch you choose and keeps the results (`Results/v3`, the stages' results and the executed notebooks) as a run artifact. It never commits. Start it from the Actions tab: "Full run (results as artifacts only)", then Run workflow, then pick the branch. GitHub only shows the button for workflows on the default branch. On a fork, enable Actions and add the `OVERTON_API_KEY` secret first.
+`.github/workflows/full_run.yml` runs every notebook in order on the branch you choose and keeps the results (`Results/v4`, `Results/v3`, the executed notebooks and the store) as a run artifact. It never commits. Start it from the Actions tab: "Full run (results as artifacts only)", then Run workflow, then pick the branch. GitHub only shows the button for workflows on the default branch. Its store is kept per branch, apart from the weekly store, so re-running a run stopped by the time limit carries on where it stopped; `fresh_store` starts afresh. On a fork, enable Actions and add the `OVERTON_API_KEY` secret first.
 
 ## Running locally
 
