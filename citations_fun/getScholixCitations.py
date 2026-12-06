@@ -36,17 +36,61 @@ COLUMN_NAMES = ["relation_type", "pub_title", "pub_date", "pub_authors",
 # expect a string there.
 ID_SCHEME_PREFERENCE = ("doi", "handle", "pmid", "pmc")
 
+# A handle, PMID or PMC id as a link. They were published bare ("10023/25179",
+# "31712694"), which publication_doi_url then gave as a link that went nowhere.
+LINK_FOR_SCHEME = {
+    "handle": "https://hdl.handle.net/{}",
+    "pmid": "https://pubmed.ncbi.nlm.nih.gov/{}/",
+    "pmc": "https://www.ncbi.nlm.nih.gov/pmc/articles/{}/",
+}
+
+
+def _is_url(value):
+    """Whether a value is an http or https URL."""
+    return str(value).strip().lower().startswith(("http://", "https://"))
+
+
+def _scheme_link(scheme, value):
+    """A handle, PMID or PMC id as a link; a value that is already a URL as it is.
+
+    Args:
+        scheme: ``handle``, ``pmid`` or ``pmc``.
+        value: The id, with or without a ``hdl:``, ``pmid:`` or ``pmc:`` prefix.
+
+    Returns:
+        The link, for example ``https://hdl.handle.net/10023/25179``.
+    """
+    text = str(value).strip()
+    if _is_url(text):
+        return text
+    bare = text.split(":", 1)[1] if text.lower().startswith(("hdl:", "pmid:", "pmc:")) else text
+    if scheme == "pmc" and not bare.upper().startswith("PMC"):
+        bare = "PMC" + bare
+    return LINK_FOR_SCHEME[scheme].format(bare)
+
 
 def _best_identifier(identifiers):
-    """
-    Return the best ID from a Scholix Identifier list: a DOI if present, else a
-    handle/PMID/PMC, else the first other ID (or its URL). None if there is none.
+    """The identifier a citing work is published under, from its Scholix Identifier list.
+
+    Args:
+        identifiers: The Scholix ``Identifier`` list (``IDScheme``, ``ID``,
+            ``IDURL``).
+
+    Returns:
+        A DOI if it has one; else a handle, PMID or PMC id as a link; else
+        Scholexplorer's URL for the work (``IDURL``, for a work with only an
+        OpenAIRE id its OpenAIRE page); else its first other id
+        (`mergeCitations.normalise_pub_id` makes a raw OpenAIRE id a link).
+        None if it has none.
     """
     ids = [i for i in identifiers or [] if isinstance(i, dict)]
     for scheme in ID_SCHEME_PREFERENCE:
         for idinfo in ids:
             if (idinfo.get("IDScheme") or "").lower() == scheme and idinfo.get("ID"):
-                return str(idinfo["ID"])
+                return str(idinfo["ID"]) if scheme == "doi" else _scheme_link(scheme, idinfo["ID"])
+    for idinfo in ids:
+        if idinfo.get("IDURL") and _is_url(idinfo["IDURL"]):
+            return str(idinfo["IDURL"]).strip()
     for idinfo in ids:
         value = idinfo.get("ID") or idinfo.get("IDURL")
         if value:

@@ -24,7 +24,8 @@ The inventory stage checks that it found every DOI DataCite reports for `bl.nerc
 
 The merge stage:
 - counts only citations and supplements of a dataset by a work that is not itself a NERC dataset (`citations_fun/relationClasses.py`); similarity recommendations, versions and parts, documentation and links between NERC datasets are not counted
-- removes duplicate citations (same dataset and publication, however the DOI or URL is written)
+- removes duplicate citations (same dataset and publication, however the DOI or URL is written: in any case, with or without doi.org or a trailing slash, with a doubled DOI prefix such as `10.1016/10.1111/...`, or as an OpenAIRE, handle or PubMed id or a link to it); when a source reports the same pair more than once, a citation wins over any other relation
+- gives a work with no DOI a link: a handle, PubMed or PMC id becomes a link to it, and an OpenAIRE record a link to its OpenAIRE page
 - filters out self-links, comments and replies on preprints, peer reviews, EGU General Assembly abstracts (EGUsphere preprints are kept), GBIF downloads, publications two or more years older than the dataset, and links to datasets no longer in the inventory
 - writes everything it does not count to `Results/v3/filtered_out_df.csv`
 - maps publication types to Crossref's vocabulary
