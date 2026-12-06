@@ -1,0 +1,261 @@
+name: Pipeline stages
+
+# The stage notebooks, run with papermill against one SQLite store
+# (data/citations.sqlite). Called by weekly_citations.yml, which commits the
+# results, and by full_run.yml, which keeps them as an artifact, so a full run on
+# a branch tests exactly what the weekly run does.
+#
+#   tests    the offline tests; nothing is fetched if they fail
+#   harvest  the inventory of NERC dataset DOIs, then the DataCite, Scholexplorer,
+#            Overton and Crossref harvests at the same time
+#   publish  citing-work metadata and citation strings, the merge, the guards
+#            and, if they pass, Results/v4 and Results/v3
+#
+# The store comes from the Actions cache and goes back to it after each job, so
+# it carries over from run to run, and passes from harvest to publish as an
+# artifact. Two jobs, each with GitHub's 6-hour limit: from an empty store the
+# Crossref harvest takes about 3 hours and the citing-work metadata about 2¼; a
+# week with last week's store takes much less. A notebook stopped by its step's
+# time limit still saves the store, and an unfinished harvest resumes on the next
+# run (within 8 days).
+#
+# As in `python -m citations all`: a failed inventory leaves the last good one in
+# use, a failed or skipped harvest leaves that source's last good harvest in use,
+# and the merge notebook's guards decide whether to publish (they refuse when a
+# required source, DataCite or Scholexplorer, failed or is more than 8 days old).
+
+on:
+  workflow_call:
+    inputs:
+      cache_prefix:
+        description: "Actions cache key prefix for the store"
+        type: string
+        required: true
+      fresh_store:
+        description: "Start from an empty store instead of the cached one"
+        type: boolean
+        default: false
+      sources:
+        description: "Sources to harvest, space separated: datacite scholexplorer overton crossref"
+        type: string
+        default: "datacite scholexplorer overton crossref"
+      accept_drop:
+        description: "Sources whose drop of more than 20% in links is real, space separated"
+        type: string
+        default: ""
+      force:
+        description: "Publish even if a guard fails (recorded in manifest.json)"
+        type: boolean
+        default: false
+      resume:
+        description: "Resume an unfinished harvest of the last 8 days"
+        type: boolean
+        default: true
+      save_snapshot:
+        description: "Save the DataCite records the inventory downloads (data/datacite_snapshot.json.gz)"
+        type: boolean
+        default: false
+      commit:
+        description: "Commit Results/v4, Results/v3 and the executed notebooks when publishing succeeds"
+        type: boolean
+        default: false
+      artifact:
+        description: "Name of an artifact to keep the results, store and executed notebooks in; empty for none"
+        type: string
+        default: ""
+
+env:
+  PYTHONUNBUFFERED: "1"
+  CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest
+      - name: Check the source lists
+        env:
+          SOURCES: ${{ inputs.sources }}
+          ACCEPT_DROP: ${{ inputs.accept_drop }}
+        run: |
+          for source in $SOURCES $ACCEPT_DROP; do
+            case "$source" in
+              datacite|scholexplorer|overton|crossref) ;;
+              *) echo "::error::Unknown source: $source (expected datacite scholexplorer overton crossref)"; exit 1;;
+            esac
+          done
+
+  harvest:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      SOURCES: ${{ inputs.sources }}
+      ACCEPT_DROP: ${{ inputs.accept_drop }}
+      RESUME: ${{ inputs.resume }}
+      SAVE_SNAPSHOT: ${{ inputs.save_snapshot && 'data/datacite_snapshot.json.gz' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore the store
+        if: ${{ !inputs.fresh_store }}
+        uses: actions/cache/restore@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ inputs.cache_prefix }}-${{ github.run_id }}
+          restore-keys: ${{ inputs.cache_prefix }}-
+      - name: Inventory (nerc_dataset_DOIs.ipynb)
+        id: inventory
+        timeout-minutes: 60
+        continue-on-error: true   # the harvests use the last good inventory
+        run: |
+          papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb \
+            -p save_snapshot "$SAVE_SNAPSHOT" --log-output --log-level INFO
+      - name: Note a failed inventory
+        if: steps.inventory.outcome != 'success'
+        run: echo "::error::The inventory failed; harvesting with the last good inventory, if there is one."
+      - name: Harvest the sources at the same time
+        timeout-minutes: 290
+        run: |
+          declare -A notebook=([datacite]=nerc_dataset_citations_dataCite [scholexplorer]=nerc_dataset_citations_scholix
+                               [overton]=nerc_dataset_citations_overton [crossref]=nerc_dataset_citations_crossref)
+          declare -A pid
+          # Each notebook writes to the store in short transactions, as the sources'
+          # threads do in `python -m citations all`. Lines are prefixed with the source.
+          for source in $SOURCES; do
+            nb="${notebook[$source]}"
+            (
+              set -o pipefail
+              papermill "$nb.ipynb" "executed_notebooks/${nb}_executed.ipynb" \
+                -p accept_drop "$ACCEPT_DROP" -p resume "$RESUME" --log-output --log-level INFO 2>&1 \
+                | sed -u "s/^/[$source] /"
+            ) &
+            pid[$source]=$!
+          done
+          for source in "${!pid[@]}"; do
+            if ! wait "${pid[$source]}"; then
+              level=warning
+              if [ "$source" = datacite ] || [ "$source" = scholexplorer ]; then level=error; fi
+              echo "::$level::The $source harvest did not succeed; its last good harvest stays in use and the guards decide whether to publish."
+            fi
+          done
+      - name: Store status
+        if: always()
+        run: python -m citations status | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save the store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ inputs.cache_prefix }}-${{ github.run_id }}-harvest
+      - name: Pass the store to the publish job
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harvest-${{ github.run_id }}
+          path: |
+            data/citations.sqlite
+            data/datacite_snapshot.json.gz
+            executed_notebooks
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish:
+    needs: [tests, harvest]
+    # Runs when the harvest job failed too: the guards decide whether to publish.
+    if: always() && needs.tests.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      ACCEPT_DROP: ${{ inputs.accept_drop }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Use the harvest job's store
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: harvest-${{ github.run_id }}
+      - name: Restore the store from the cache, when the harvest job left none
+        if: hashFiles('data/citations.sqlite') == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ inputs.cache_prefix }}-${{ github.run_id }}-harvest
+          restore-keys: ${{ inputs.cache_prefix }}-
+      - name: Citing works, merge and publish (nerc_dataset_citations_merge_results.ipynb)
+        timeout-minutes: 300
+        run: |
+          papermill nerc_dataset_citations_merge_results.ipynb executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb \
+            -p accept_drop "$ACCEPT_DROP" -p force "$FORCE" --log-output --log-level INFO
+      - name: Store status
+        if: always()
+        run: python -m citations status | tee full-run-status.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save the store
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/citations.sqlite
+          key: ${{ inputs.cache_prefix }}-${{ github.run_id }}-publish
+      - name: Commit the results
+        if: success() && inputs.commit
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::notice::Not the default branch: nothing committed."
+            exit 0
+          fi
+          git add Results/v4 Results/v3 executed_notebooks
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Weekly citations: publishes Results/v4 and Results/v3"
+          for attempt in 1 2 3 4; do
+            if git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME"; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::Could not push the results."
+          exit 1
+      - name: Keep the results
+        if: always() && inputs.artifact != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: |
+            Results/v4
+            Results/v3
+            executed_notebooks
+            data/citations.sqlite
+            data/datacite_snapshot.json.gz
+            full-run-status.txt
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Keep the executed notebooks of a failed run
+        if: failure() && inputs.artifact == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: executed-notebooks-${{ github.run_id }}
+          path: executed_notebooks
+          retention-days: 30
