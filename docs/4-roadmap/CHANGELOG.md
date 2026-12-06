@@ -1,7 +1,7 @@
 ---
 title: Changelog
 status: current
-updated: 2026-11-26
+updated: 2026-12-06
 ---
 
 # Changelog
@@ -14,6 +14,7 @@ updated: 2026-11-26
 - `docs/`: these pages. The README is now a short landing page that links to them.
 - `AGENTS.md`: a guide for anyone (person or tool) changing the code.
 - `.github/workflows/full_run.yml`: run the whole pipeline on any branch or fork, by hand, with the results kept as a run artifact and never committed.
+- `python -m citations.candidates`: two lists, from the published results, of links a data centre could add to its DataCite records: counted citations DataCite doesn't have, and datasets that look like versions of one product ([KoalaGeo/citationNotebook#16](https://github.com/KoalaGeo/citationNotebook/issues/16)). It reads `Results/v4` only.
 
 No change in behaviour.
 

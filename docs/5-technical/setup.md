@@ -1,7 +1,7 @@
 ---
 title: Setup
 status: current
-updated: 2026-11-26
+updated: 2026-12-06
 ---
 
 # Setup
@@ -64,3 +64,9 @@ sqlite3 data/citations.sqlite "SELECT stage, source, status, message FROM runs O
 ```
 
 The store's tables are described in [Data store](data-store.md). For the published results, use the [inspection notebook](../3-features/inspect-notebook.md).
+
+```
+python -m citations.candidates --centre NGDC
+```
+
+writes, from the published results, the links a data centre could add to its DataCite records, for review. See [DataCite candidate lists](../3-features/datacite-candidates.md).

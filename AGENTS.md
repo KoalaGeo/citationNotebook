@@ -34,7 +34,8 @@ citationNotebook/
 │   ├── merge.py           stage 4
 │   ├── reconcile.py       comparison with DataCite's citationCount
 │   ├── guards.py          checks before publishing
-│   └── publish.py         stage 5: Results/v4, Results/v3, manifest
+│   ├── publish.py         stage 5: Results/v4, Results/v3, manifest
+│   └── candidates.py      links to add to DataCite records, for review (reads Results/v4)
 ├── tests/                 offline tests; conftest.py has the fake HTTP client
 ├── Results/
 │   ├── v4/                published results (written by the workflow)

@@ -1,7 +1,7 @@
 ---
 title: Architecture
 status: current
-updated: 2026-11-26
+updated: 2026-12-06
 ---
 
 # Architecture
@@ -64,7 +64,8 @@ citations/
 ├── merge.py           one classified link per dataset and citing work
 ├── reconcile.py       comparison with DataCite's citationCount
 ├── guards.py          the checks before publishing
-└── publish.py         writing Results/v4 and Results/v3, and the manifest
+├── publish.py         writing Results/v4 and Results/v3, and the manifest
+└── candidates.py      lists of links to add to DataCite records, for review (reads Results/v4)
 ```
 
 ## Concurrency
