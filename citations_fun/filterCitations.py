@@ -1,5 +1,6 @@
 import pandas as pd
 
+from citations_fun.mergeCitations import drop_same_work
 from citations_fun.relationClasses import is_counted
 
 # A publication this many years or more older than the dataset is excluded.
@@ -78,6 +79,12 @@ def filterCitations(nerc_citations_df):
     predates_data = (data_year - pub_year) >= PREDATES_TOLERANCE_YEARS
     filtered_out_parts.append(df[predates_data])
     df = df[~predates_data]
+
+    # 5. The same work twice for one dataset: a preprint beside the article it
+    #    became, or a record without a DOI (OpenAIRE, a handle) beside the work's
+    #    DOI. The best form is kept (mergeCitations.drop_same_work).
+    df, same_work = drop_same_work(df)
+    filtered_out_parts.append(same_work)
 
     filtered_out_df = (pd.concat(filtered_out_parts, ignore_index=True)
                        if filtered_out_parts else df.iloc[0:0].copy())

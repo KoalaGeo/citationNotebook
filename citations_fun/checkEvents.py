@@ -24,39 +24,13 @@ citation.
 """
 
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 import pandas as pd
 
-from citations_fun.mergeCitations import normalise_pub_id, pub_key
+from citations_fun.mergeCitations import doi_in, pub_key
 
-DOI_RE = re.compile(r"10\.\d{4,9}/[^\s?#]+", re.IGNORECASE)
 _SCHEME = re.compile(r"^https?://(www\.)?", re.IGNORECASE)
-# The page a publisher URL names after the DOI (".../10.3389/ffgc.2022.880963/full").
-_PAGE_SUFFIX = re.compile(r"/(full|abstract|pdf|epdf|fulltext|html|meta|summary|references|figures)$", re.IGNORECASE)
-
-
-def _doi_in(value):
-    """The DOI in a DOI, a doi.org URL or a publisher URL, lower case.
-
-    Args:
-        value: Text that may hold a DOI.
-
-    Returns:
-        The DOI, without a doubled prefix or trailing punctuation, or None.
-    """
-    text = str(value).strip()
-    if re.match(r"https?://", text, re.IGNORECASE):
-        text = urlsplit(text).path
-    text = unquote(text)
-    found = DOI_RE.search(text)
-    if not found:
-        return None
-    doi = re.split(r"https?:", found.group(0), maxsplit=1, flags=re.IGNORECASE)[0]   # a URL pasted twice
-    doi = doi.rstrip(".,;/")
-    if doi.endswith(")") and doi.count(")") > doi.count("("):
-        doi = doi[:-1]
-    return normalise_pub_id(doi)
 
 
 def link_keys(value):
@@ -68,18 +42,16 @@ def link_keys(value):
     Returns:
         A set of keys: `mergeCitations.pub_key`, the same without the URL's
         scheme or ``www.``, both also percent-decoded, and the DOI in it, if
-        any, also without a page name after it (``/full``, ``/abstract`` ...).
-        Empty for no value.
+        any (`mergeCitations.doi_in`). Empty for no value.
     """
     if not isinstance(value, str) or not value.strip():
         return set()
     key = pub_key(value)
     keys = {key, _SCHEME.sub("", key).rstrip("/")}
     keys |= {unquote(k) for k in keys}   # DataCite's events percent-encode a record's URLs
-    doi = _doi_in(value)
+    doi = doi_in(value)
     if doi:
         keys.add(doi)
-        keys.add(_PAGE_SUFFIX.sub("", doi))
     return keys
 
 
@@ -113,7 +85,7 @@ def drop_stale_events(events_df, inventory_df, cited_by_df=None):
             target = pair[1] if len(pair) > 1 else None
             for key in link_keys(target):
                 stated.add((doi, key))          # the dataset's record states the link ...
-            target_doi = _doi_in(target) if target else None
+            target_doi = doi_in(target)
             if target_doi:
                 stated.add((target_doi, doi))   # ... and so does the other dataset's, turned round
     if cited_by_df is not None and not cited_by_df.empty:

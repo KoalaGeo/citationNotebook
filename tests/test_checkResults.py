@@ -56,3 +56,16 @@ def test_write_stage_results_writes_only_after_the_check(tmp_path):
     with pytest.raises(checkResults.ResultRefused):
         checkResults.write_stage_results(links(2), csv, pkl, "Test")
     assert len(pd.read_csv(csv)) == 10
+
+
+def test_the_published_citations_are_checked_against_last_weeks(tmp_path, monkeypatch):
+    """Results/v3 with more than 20% fewer citations than last week's is refused, unless the drop is accepted."""
+    previous = tmp_path / "latest_results.csv"
+    pd.DataFrame({"data_doi": ["10.5285/a"] * 10, "publication_doi": [f"10.1/{i}" for i in range(10)],
+                  "data_title": "x"}).to_csv(previous, index=False)
+    smaller = pd.DataFrame({"data_doi": ["10.5285/a"] * 7, "publication_doi": [f"10.1/{i}" for i in range(7)]})
+    with pytest.raises(checkResults.ResultRefused, match="7 links against 10"):
+        checkResults.check_rows(smaller, previous, "Results/v3", pub_column="publication_doi")
+    monkeypatch.setenv("CITATIONS_ACCEPT_DROP", "true")
+    checkResults.check_rows(smaller, previous, "Results/v3", pub_column="publication_doi")
+    checkResults.check_rows(smaller, tmp_path / "none.csv", "Results/v3", pub_column="publication_doi")

@@ -24,6 +24,10 @@ RATE_DOI_ORG = 1.6
 # With a contact email (CITATIONS_MAILTO) both allow about twice as many.
 RATE_CROSSREF_POLITE = 9
 RATE_DATACITE_POLITE = 3.2
+# Crossref's list queries (the data-citations endpoint is one): 1 a second, 1 at a
+# time, without a contact email; 3 a second, 3 at a time, with one.
+RATE_CROSSREF_LIST = 0.9
+RATE_CROSSREF_LIST_POLITE = 2.7
 
 
 def mailto():

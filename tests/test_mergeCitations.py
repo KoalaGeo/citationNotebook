@@ -163,3 +163,117 @@ def test_pub_year(value, expected, capsys):
     """The year of a D/M/YYYY or ISO date; None, quietly, when there is no date."""
     assert mc.pub_year(value) == expected
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("url, doi", [
+    ("https://pubs.acs.org/doi/10.1021/acs.est.9b02292", "10.1021/acs.est.9b02292"),
+    ("https://iopscience.iop.org/article/10.1088/2515-7620/ab48da", "10.1088/2515-7620/ab48da"),
+    ("https://www.frontiersin.org/articles/10.3389/ffgc.2022.815438/full", "10.3389/ffgc.2022.815438"),
+    ("https://onlinelibrary.wiley.com/doi/abs/10.1002/hyp.10616", "10.1002/hyp.10616"),
+])
+def test_a_publisher_url_holding_a_doi_has_the_dois_key(url, doi):
+    """A publisher's URL with the DOI in its path compares equal to the DOI."""
+    assert mc.pub_key(url) == mc.pub_key(doi) == doi
+
+
+def test_a_url_without_a_doi_keeps_its_own_key():
+    """A URL with no DOI in it, or only in its query, is compared as a URL."""
+    assert mc.pub_key("https://gov.example/report/") == "https://gov.example/report"
+    assert mc.pub_key("https://journals.example/view?doi=10.1/x") == "https://journals.example/view?doi=10.1/x"
+
+
+def test_the_doi_row_is_kept_over_a_publisher_url():
+    """When a work comes as a publisher URL from one source and as its DOI from another, the DOI is published."""
+    datacite = pd.DataFrame([row("https://pubs.acs.org/doi/10.1021/acs.est.9b02292", "is-referenced-by", "datacite-url")])
+    scholex = pd.DataFrame([row("10.1021/ACS.EST.9B02292", "IsRelatedTo/cites", "scholex")])
+    merged = mc.merge_citation_dfs([datacite, scholex])
+    assert merged[["pub_doi", "source_id"]].values.tolist() == [["10.1021/acs.est.9b02292", "scholex"]]
+
+
+def work(pub_doi, title, pub_type="journal-article", authors=("Smith, Jo", "Bloggs, Ann"), data_doi="10.5285/d"):
+    """A merged row for one dataset and citing work."""
+    return {"data_doi": data_doi, "pub_doi": pub_doi, "pub_title": title, "pub_type": pub_type,
+            "pub_authors": list(authors)}
+
+
+TITLE = "Greenland ice sheet mass balance from 1992 to 2020"
+
+
+def test_a_preprint_is_dropped_when_its_article_is_there():
+    """An article and its preprint (same title, an author in common) for one dataset count once, as the article."""
+    df = pd.DataFrame([work("10.5194/essd-2025-67", TITLE, "posted-content", ("Otosaka, Ines", "Shepherd, Andrew")),
+                       work("10.5194/essd-18-1243-2026", TITLE + ".", authors=("Inès N. Otosaka", "Andrew Shepherd"))])
+    kept, dropped = mc.drop_same_work(df)
+    assert kept["pub_doi"].tolist() == ["10.5194/essd-18-1243-2026"]
+    assert dropped["pub_doi"].tolist() == ["10.5194/essd-2025-67"]
+
+
+@pytest.mark.parametrize("other", [
+    "https://explore.openaire.eu/search/result?id=od_______322::d804413855f54c89ec3a9754ef2a0097",
+    "https://hdl.handle.net/10138/325415",
+    "21.11116/0000-0010-DDBA-4",
+])
+def test_a_non_doi_record_is_dropped_when_the_work_has_a_doi(other):
+    """The same work under an OpenAIRE id, a handle or another id beside its DOI counts once, as the DOI."""
+    df = pd.DataFrame([work(other, TITLE, "other", ("Bloggs, Ann",)), work("10.1/a", TITLE)])
+    kept, dropped = mc.drop_same_work(df)
+    assert kept["pub_doi"].tolist() == ["10.1/a"] and dropped["pub_doi"].tolist() == [other]
+
+
+def test_a_preprint_wins_over_a_non_doi_record():
+    """With no published article, the preprint is kept and the OpenAIRE record of it dropped."""
+    df = pd.DataFrame([work("https://explore.openaire.eu/search/result?id=od______2386::02dcb092b1e3147d9446d6773363fbcf",
+                            TITLE, "other", ()),
+                       work("10.5194/egusphere-2024-2288", TITLE, "posted-content")])
+    kept, _ = mc.drop_same_work(df)
+    assert kept["pub_doi"].tolist() == ["10.5194/egusphere-2024-2288"]
+
+
+@pytest.mark.parametrize("rows", [
+    # two published works with the same title, such as an article and a conference abstract
+    [work("10.1016/j.envint.2018.10.005", TITLE), work("10.1289/isesisee.2018.o03.02.16", TITLE)],
+    # two preprints
+    [work("10.5194/tc-2021-38", TITLE, "posted-content"), work("10.5194/tc-2019-126", TITLE, "posted-content")],
+    # no author in common
+    [work("10.5194/essd-2025-67", TITLE, "posted-content", ("Doerr, Stefan",)), work("10.1/a", TITLE, authors=("Marcotte, Abbey",))],
+    # a short title says too little
+    [work("10.5194/essd-2025-67", "Data", "posted-content"), work("10.1/a", "Data")],
+    # different datasets
+    [work("10.5194/essd-2025-67", TITLE, "posted-content", data_doi="10.5285/a"), work("10.1/a", TITLE, data_doi="10.5285/b")],
+])
+def test_different_works_are_kept(rows):
+    """Works that only look alike stay separate citations."""
+    kept, dropped = mc.drop_same_work(pd.DataFrame(rows))
+    assert len(kept) == 2 and dropped.empty
+
+
+def test_unknown_authors_dont_stop_a_match():
+    """When either side lists no authors, the title alone decides."""
+    df = pd.DataFrame([work("https://explore.openaire.eu/search/result?id=od_______322::d804413855f54c89ec3a9754ef2a0097",
+                            TITLE, "other", ()), work("10.1/a", TITLE, authors="Info not given")])
+    kept, _ = mc.drop_same_work(df)
+    assert kept["pub_doi"].tolist() == ["10.1/a"]
+
+
+@pytest.mark.parametrize("authors, surnames", [
+    (["Smith, Jo", "Bloggs, Ann"], {"smith", "bloggs"}),
+    (["Inès N. Otosaka", "Andrew Shepherd"], {"otosaka", "shepherd"}),
+    ([["Inès N.", "Otosaka"], ["Andrew", "Shepherd"]], {"otosaka", "shepherd"}),
+    ([{"family": "Smith", "given": "Jo"}, {"name": "Bloggs, Ann"}], {"smith", "bloggs"}),
+    ("['Smith, Jo']", {"smith"}),
+    ("Info not given", set()),
+    (None, set()),
+])
+def test_surnames(authors, surnames):
+    """Surnames from each source's way of listing authors."""
+    assert mc.surnames(authors) == surnames
+
+
+def test_placeholder_titles_never_match():
+    """Rows whose title is a placeholder ("Info not given") are never taken for the same work."""
+    df = pd.DataFrame([work("https://explore.openaire.eu/search/result?id=od_______322::d804413855f54c89ec3a9754ef2a0097",
+                            "Info not given: no title was found", "other", ()),
+                       work("10.1/a", "Info not given: no title was found")])
+    df.loc[:, "pub_title"] = "Info not given"
+    kept, dropped = mc.drop_same_work(df)
+    assert len(kept) == 2 and dropped.empty

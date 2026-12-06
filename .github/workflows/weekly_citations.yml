@@ -1,7 +1,7 @@
 name: Weekly citations
 
 # Every Sunday: the tests, then the inventory of NERC dataset DOIs, then the
-# DataCite, Scholexplorer and Overton stages at the same time, then the merge,
+# DataCite, Scholexplorer, Overton and Crossref stages at the same time, then the merge,
 # which writes Results/v3. Each stage is a separate job, with GitHub's 6-hour
 # limit, and passes its files on as artifacts, as full_run.yml does. The last job
 # commits what every stage that succeeded produced, in one commit. This replaces
@@ -14,7 +14,10 @@ name: Weekly citations
 #
 # Run it by hand from the Actions tab: "Weekly citations", then Run workflow.
 # Choose which source stages to run (the inventory and the merge always run), and
-# tick accept_drop when a source's drop of more than 20% in links is real. It
+# tick accept_drop when a drop of more than 20% is real: in a source's links, or
+# in the citations Results/v3 publishes. The first run after a change to what is
+# counted needs it (the first run of this version publishes about a third fewer
+# citations than before: similarity links and duplicates are no longer counted). It
 # commits only on the default branch; on any other branch the results are kept as
 # a run artifact (and full_run.yml is the one meant for branches and forks).
 #
@@ -27,11 +30,11 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: "Source stages to run, space separated: dataCite scholex overton"
+        description: "Source stages to run, space separated: dataCite scholex overton crossref"
         type: string
-        default: "dataCite scholex overton"
+        default: "dataCite scholex overton crossref"
       accept_drop:
-        description: "Accept a drop of more than 20% in a source's links (when you have checked it is real)"
+        description: "Accept a drop of more than 20% in a source's links or in the published citations (needed on the first run after a change to what is counted)"
         type: boolean
         default: false
 
@@ -63,7 +66,7 @@ jobs:
           SOURCES: ${{ inputs.sources }}
         run: |
           for stage in $SOURCES; do
-            case "$stage" in dataCite|scholex|overton) ;; *) echo "::error::Unknown source stage: $stage"; exit 1;; esac
+            case "$stage" in dataCite|scholex|overton|crossref) ;; *) echo "::error::Unknown source stage: $stage"; exit 1;; esac
           done
 
   inventory:
@@ -115,6 +118,9 @@ jobs:
           - stage: overton
             notebook: nerc_dataset_citations_overton
             results: latest_results_overton
+          - stage: crossref
+            notebook: nerc_dataset_citations_crossref
+            results: latest_results_crossref
     env:
       OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
       # Only the source stages check for a drop in links; set here, not for the
@@ -124,7 +130,7 @@ jobs:
       - name: Is ${{ matrix.stage }} to run?
         id: pick
         env:
-          SOURCES: ${{ inputs.sources || 'dataCite scholex overton' }}
+          SOURCES: ${{ inputs.sources || 'dataCite scholex overton crossref' }}
         run: |
           if [[ " $SOURCES " == *" ${{ matrix.stage }} "* ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -173,6 +179,10 @@ jobs:
     if: always() && needs.tests.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    env:
+      # The merge refuses results with more than 20% fewer citations than last
+      # week's, unless accepted (the first run after a change to what is counted).
+      CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -9,7 +9,7 @@ name: Full run (results as artifacts only)
 #
 # The stages run as separate jobs, each with GitHub's 6-hour limit, and pass
 # their files to the next as artifacts, as weekly_citations.yml does (which then
-# commits them). DataCite, Scholexplorer and Overton run at the same time. A
+# commits them). DataCite, Scholexplorer, Overton and Crossref run at the same time. A
 # source stage that fails, or refuses its results, leaves the committed results in
 # use for the merge, as on a weekly run.
 #
@@ -79,6 +79,9 @@ jobs:
           - stage: overton
             notebook: nerc_dataset_citations_overton
             results: latest_results_overton
+          - stage: crossref
+            notebook: nerc_dataset_citations_crossref
+            results: latest_results_crossref
     env:
       OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
       # Only the source stages check for a drop in links; set here, not for the
@@ -121,6 +124,10 @@ jobs:
     if: always() && needs.inventory.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    env:
+      # A test run always publishes, so there are results to compare: a drop of
+      # more than 20% in the citations is accepted, with a warning.
+      CITATIONS_ACCEPT_DROP: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

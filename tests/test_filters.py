@@ -66,3 +66,16 @@ def test_a_dataset_no_longer_in_the_inventory_is_filtered_out():
     """A link whose dataset has no inventory details (no title) is kept on record, not published."""
     kept, filtered = kept_and_filtered(row(data_title=None), row(pub_doi="10.1/ok", data_title="A dataset"))
     assert kept == ["10.1/ok"] and filtered == ["10.1/w"]
+
+
+def test_the_same_work_twice_is_filtered_out():
+    """A preprint whose article is also there goes to the filtered-out rows, not the results."""
+    from citations_fun.filterCitations import filterCitations
+    base = {"data_doi": "10.5285/d", "data_title": "A dataset", "data_publication_year": 2020.0,
+            "relation_type": "IsRelatedTo/cites", "source_id": "scholex", "pub_authors": ["Smith, Jo"],
+            "pub_title": "Greenland ice sheet mass balance from 1992 to 2020", "publicationYear": "2025"}
+    df = pd.DataFrame([{**base, "pub_doi": "10.5194/essd-2025-67", "pub_type": "posted-content"},
+                       {**base, "pub_doi": "10.5194/essd-18-1243-2026", "pub_type": "journal-article"}])
+    kept, filtered = filterCitations(df)
+    assert kept["pub_doi"].tolist() == ["10.5194/essd-18-1243-2026"]
+    assert filtered["pub_doi"].tolist() == ["10.5194/essd-2025-67"]

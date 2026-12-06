@@ -2,9 +2,11 @@
 
 # df_list = [dataCite_df, scholex_df, overton_df] # list of dataframes to merge
 
+import ast
 import re
+import unicodedata
 from datetime import date
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import pandas as pd
 
@@ -29,6 +31,11 @@ _PMC_URL = re.compile(r"^https?://(?:www\.)?(?:ncbi\.nlm\.nih\.gov/pmc/articles|
 _BARE_HANDLE = re.compile(r"^(?:hdl:)?(\d+(?:\.\d+)*/\S+)$")
 _BARE_PMID = re.compile(r"^(?:pmid:)?(\d{1,9})$")
 _BARE_PMC = re.compile(r"^(?:pmc:)?(pmc\d+)$")
+# A DOI, and the page a publisher URL names after it (".../10.3389/ffgc.2022.880963/full").
+DOI_RE = re.compile(r"10\.\d{4,9}/[^\s?#]+", re.IGNORECASE)
+_PAGE_SUFFIX = re.compile(r"/(full|abstract|pdf|epdf|fulltext|html|meta|summary|references|figures)$", re.IGNORECASE)
+# The same work twice: titles this long or longer are compared (shorter ones say too little).
+MIN_TITLE_LENGTH = 20
 
 
 def normalise_pub_id(value):
@@ -77,8 +84,10 @@ def pub_key(value):
         value: A publication identifier.
 
     Returns:
-        The comparison key: a bare DOI; ``openaire:``, ``hdl:``, ``pmid:`` or
-        ``pmc:`` and the id; otherwise the URL without a trailing slash.
+        The comparison key: a bare DOI, also for a publisher's URL with the
+        DOI in its path (``https://pubs.acs.org/doi/10.1021/...``);
+        ``openaire:``, ``hdl:``, ``pmid:`` or ``pmc:`` and the id; otherwise
+        the URL without a trailing slash.
     """
     normalised = normalise_pub_id(value)
     if not isinstance(normalised, str):
@@ -91,7 +100,38 @@ def pub_key(value):
         found = pattern.match(unquote(key))
         if found:
             return f"{scheme}:{found.group(1)}"
+    if key.startswith(("http://", "https://")):
+        doi = doi_in(normalised)
+        if doi:
+            return doi
     return key.rstrip("/")
+
+
+def doi_in(value):
+    """The DOI in a DOI, a doi.org URL or a publisher URL, bare and lower case.
+
+    A DOI in a URL's query string (``?doi=...``) is not taken: only its path.
+
+    Args:
+        value: Text that may hold a DOI.
+
+    Returns:
+        The DOI, without a doubled prefix, trailing punctuation or a page name
+        after it (``/full``, ``/abstract`` ...), or None.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if re.match(r"https?://", text, re.IGNORECASE):
+        text = urlsplit(text).path
+    found = DOI_RE.search(unquote(text))
+    if not found:
+        return None
+    doi = re.split(r"https?:", found.group(0), maxsplit=1, flags=re.IGNORECASE)[0]   # a URL pasted twice
+    doi = doi.rstrip(".,;/")
+    if doi.endswith(")") and doi.count(")") > doi.count("("):
+        doi = doi[:-1]
+    return _PAGE_SUFFIX.sub("", normalise_pub_id(doi))
 
 
 def clean_pub_date(value):
@@ -136,7 +176,8 @@ def merge_citation_dfs(df_list):
     supplement wins over any other relation. Scholexplorer often reports a
     pair twice, as "cites" and as "has among top N similar documents"; keeping
     whichever came first meant the similarity row could win, and the filter
-    then dropped a real citation.
+    then dropped a real citation. Among rows of the same kind, one with the
+    work's DOI wins over one with a publisher's URL holding it.
 
     Args:
         df_list: The sources' dataframes, in order of preference: among rows
@@ -156,8 +197,9 @@ def merge_citation_dfs(df_list):
 
     key = combined_df["data_doi"] + "|" + combined_df["pub_doi"].map(pub_key).astype(str)
     if {"relation_type", "source_id"} <= set(combined_df.columns):
-        # Citations first, keeping the sources' order otherwise.
-        rank = (~is_counted(combined_df)).astype(int)
+        # Citations first, then DOIs before URLs, keeping the sources' order otherwise.
+        not_doi = ~combined_df["pub_doi"].astype(str).str.startswith("10.")
+        rank = (~is_counted(combined_df)).astype(int) * 2 + not_doi.astype(int)
         order = rank.sort_values(kind="stable").index
     else:
         order = combined_df.index
@@ -165,6 +207,102 @@ def merge_citation_dfs(df_list):
     deduped_df = combined_df.loc[first[first].index].sort_index()
 
     return deduped_df
+
+
+def surnames(authors):
+    """The surnames in a list of authors, however the source wrote them.
+
+    Args:
+        authors: A list of ``"Family, Given"`` or ``"Given Family"`` strings,
+            ``[given, family]`` pairs or ``{"family": ...}`` / ``{"name": ...}``
+            dicts; the same list written as text; or a placeholder.
+
+    Returns:
+        The surnames, lower case and without accents; empty when there are none.
+    """
+    if isinstance(authors, str):
+        try:
+            authors = ast.literal_eval(authors) if authors.strip().startswith("[") else []
+        except (ValueError, SyntaxError):
+            return set()
+    if not isinstance(authors, (list, tuple)):
+        return set()
+    names = set()
+    for author in authors:
+        if isinstance(author, dict):
+            author = author.get("family") or author.get("name")
+        elif isinstance(author, (list, tuple)):
+            author = author[-1] if author else None
+        if not isinstance(author, str) or not author.strip():
+            continue
+        family = author.split(",")[0] if "," in author else author.split()[-1]
+        family = unicodedata.normalize("NFKD", family).encode("ascii", "ignore").decode().lower()
+        family = re.sub(r"[^a-z]", "", family)
+        if len(family) > 1:
+            names.add(family)
+    return names
+
+
+# Text the sources write in place of a title; never compared.
+_NO_TITLE = {"info not given", "no title given", "not a doi", "api request failed", "error occurred"}
+
+
+def _title_key(title):
+    """A title in lower case with punctuation as spaces, to compare titles; empty for a placeholder."""
+    if not isinstance(title, str) or title.strip().lower() in _NO_TITLE:
+        return ""
+    return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+
+
+def drop_same_work(df):
+    """One citation per work, when a dataset's citations hold the same work twice.
+
+    The same work reaches a dataset under two identifiers: a preprint and the
+    article it became (an ESSD discussion paper and the final paper, an
+    EGUsphere preprint ...), or a record without a DOI (an OpenAIRE record, a
+    repository handle) beside the work's DOI. Two rows for one dataset are the
+    same work when their titles match (`MIN_TITLE_LENGTH` characters or more)
+    and their authors have a surname in common (or either lists none). The best
+    form is kept: a published work's DOI, then a preprint's DOI, then anything
+    else. Two published DOIs, or two preprints, are never merged: works can
+    share a title (an article and its conference abstract).
+
+    Args:
+        df: Merged citations with ``data_doi``, ``pub_doi``, ``pub_title``,
+            ``pub_type`` and ``pub_authors``.
+
+    Returns:
+        ``(kept, dropped)``: the rows to publish, and the other forms of works
+        they hold.
+    """
+    if df.empty:
+        return df, df.iloc[0:0]
+    titles = df["pub_title"].map(_title_key)
+    is_doi = df["pub_doi"].astype(str).str.startswith("10.")
+    preprint = df["pub_type"].astype(str).eq("posted-content")
+    rank = (~is_doi).astype(int) * 2 + (is_doi & preprint).astype(int)   # 0 article, 1 preprint, 2 no DOI
+    candidates = df.index[titles.str.len() >= MIN_TITLE_LENGTH]
+    dropped = set()
+    groups = pd.Series(list(zip(df.loc[candidates, "data_doi"].astype(str).str.lower(), titles[candidates])),
+                       index=candidates)
+    for _, members in groups.groupby(groups).groups.items():
+        if len(members) < 2:
+            continue
+        best = rank[members].min()
+        best_rows = [i for i in members if rank[i] == best]
+        for i in members:
+            if rank[i] == best:
+                continue
+            mine = surnames(df.at[i, "pub_authors"])
+            for j in best_rows:
+                theirs = surnames(df.at[j, "pub_authors"])
+                if not mine or not theirs or mine & theirs:
+                    dropped.add(i)
+                    break
+    mask = df.index.isin(dropped)
+    if dropped:
+        print(f"{len(dropped)} citations dropped as another form of a work already cited (a preprint or a record without a DOI)")
+    return df[~mask], df[mask]
 
 
 def carry_date_added(new_df, old_results, today=None):

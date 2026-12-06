@@ -60,40 +60,43 @@ def check_error_rate(errors, total, name):
                 "not writing results. The previous results are kept.")
 
 
-def count_links(df):
+def count_links(df, pub_column="pub_doi"):
     """How many distinct dataset and publication pairs a result holds.
 
     Rows are not counted: the DataCite results used to repeat each row once
     per other row with the same publication, so row counts said little.
 
     Args:
-        df: A stage's results, with ``data_doi`` and ``pub_doi`` columns.
+        df: A stage's results, with ``data_doi`` and `pub_column` columns.
+        pub_column: The publication's column: ``pub_doi`` in a stage's
+            results, ``publication_doi`` in Results/v3.
 
     Returns:
         The number of distinct pairs, ignoring case.
     """
     if df.empty:
         return 0
-    key = df["data_doi"].astype(str).str.lower() + "|" + df["pub_doi"].astype(str).str.lower()
+    key = df["data_doi"].astype(str).str.lower() + "|" + df[pub_column].astype(str).str.lower()
     return key.nunique()
 
 
-def check_rows(new_df, previous_path, name):
+def check_rows(new_df, previous_path, name, pub_column="pub_doi"):
     """Refuse results that are empty, or much smaller than the last committed ones.
 
     Args:
         new_df: The stage's new results.
         previous_path: The CSV the stage last committed.
         name: The stage, for the message.
+        pub_column: The publication's column, as in `count_links`.
 
     Raises:
         ResultRefused: If `new_df` is empty, or has more than `MAX_ROW_DROP`
             fewer dataset and publication pairs than the previous results,
             unless the drop has been accepted with ``CITATIONS_ACCEPT_DROP=true``.
     """
-    rows = count_links(new_df)
+    rows = count_links(new_df, pub_column)
     try:
-        previous = count_links(pd.read_csv(previous_path, usecols=["data_doi", "pub_doi"], dtype=str))
+        previous = count_links(pd.read_csv(previous_path, usecols=["data_doi", pub_column], dtype=str), pub_column)
     except (OSError, ValueError, pd.errors.EmptyDataError):
         previous = 0
     if rows == 0:
@@ -104,8 +107,8 @@ def check_rows(new_df, previous_path, name):
         if _accept_drop():
             print(f"::warning::{message}, accepted with accept_drop.")
             return
-        _refuse(f"{message}; not writing them. If the drop is real, run the Action by hand "
-                "with accept_drop ticked.")
+        _refuse(f"{message}; not writing them. If the drop is real (as on the first run after a change to "
+                "what is counted), run the Action by hand with accept_drop ticked.")
     print(f"{name}: {rows} links (previously {previous}).")
 
 
