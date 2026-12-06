@@ -6,25 +6,29 @@ This is not a census of every citation. It covers what those sources expose open
 
 ## How it runs
 
-Each stage is a Jupyter notebook, run weekly by its own GitHub Action with [papermill](https://papermill.readthedocs.io/). The notebooks run the stages of the `citations` package in `citations/`. The executed copy of each notebook is saved in `executed_notebooks/`, which is where to look for errors.
+Each stage is a Jupyter notebook, run with [papermill](https://papermill.readthedocs.io/) by one GitHub Action, `.github/workflows/weekly_citations.yml`, every Sunday from 00:17 UTC. The notebooks run the stages of the `citations` package in `citations/`. The executed copy of each notebook is saved in `executed_notebooks/`, which is where to look for errors.
 
-| Stage (Action) | Notebook | Sunday, UTC | Does |
-|---|---|---|---|
-| NERC dataset DOIs from DataCite | `nerc_dataset_DOIs.ipynb` | 00:00 | Every DOI of `bl.nerc`, checked against DataCite's own total |
-| Get citations from DataCite | `nerc_dataset_citations_dataCite.ipynb` | 02:00 | The citations DataCite counts for each cited dataset, including journal reference lists, and the relations in the datasets' own metadata |
-| Get citations from Scholexplorer | `nerc_dataset_citations_scholix.ipynb` | 04:00 | Every Scholix link to each dataset, with its relation |
-| Get citations from Crossref | `nerc_dataset_citations_crossref.ipynb` | 08:00 | Crossref's data citations |
-| Get citations from Overton | `nerc_dataset_citations_overton.ipynb` | 12:00 | Policy documents, one link for every NERC dataset each one cites |
-| Merge, filter and publish the citations | `nerc_dataset_citations_merge_results.ipynb` | 23:00 | Citing-work metadata and citation strings, one classified link per dataset and citing work, the guards, and `Results/v4` and `Results/v3` |
+| Job | Notebook | Does |
+|---|---|---|
+| `tests` | | The offline tests; nothing is fetched if they fail |
+| `harvest` | `nerc_dataset_DOIs.ipynb` | Every DOI of `bl.nerc`, checked against DataCite's own total |
+| | then, at the same time: | |
+| | `nerc_dataset_citations_dataCite.ipynb` | The citations DataCite counts for each cited dataset, including journal reference lists, and the relations in the datasets' own metadata |
+| | `nerc_dataset_citations_scholix.ipynb` | Every Scholix link to each dataset, with its relation |
+| | `nerc_dataset_citations_overton.ipynb` | Policy documents, one link for every NERC dataset each one cites |
+| | `nerc_dataset_citations_crossref.ipynb` | Crossref's data citations |
+| `publish` | `nerc_dataset_citations_merge_results.ipynb` | Citing-work metadata and citation strings, one classified link per dataset and citing work, the guards, and `Results/v4` and `Results/v3`, committed in one commit |
 
-The stages share a SQLite store (`data/citations.sqlite`), which the Actions carry from one stage to the next, and from week to week, in the Actions cache. It is never committed. Each Action can also be run by hand from the Actions tab. The stages queue rather than overlap.
+The stages share a SQLite store (`data/citations.sqlite`). It is never committed: the Actions cache carries it from week to week, and it passes from the harvest job to the publish job as an artifact. Each job has GitHub's 6-hour limit, so a first run on an empty store fits (about 3 hours of Crossref harvest, then about 2¼ hours of citing-work metadata); a week with last week's store takes much less. The store is saved whatever happens, so a harvest stopped by a time limit resumes on the next run. The jobs are in `.github/workflows/stages.yml`, which the full run (below) also uses.
+
+The Action can also be run by hand from the Actions tab ("Weekly citations", Run workflow), choosing the sources to harvest. It commits only on the default branch.
 
 **A failed stage never replaces good data.** A harvest only replaces the previous one when it succeeds. A harvest with more than 2% failed requests is *partial* and the next run resumes it. A harvest that lost more than 20% of its links is *rejected*. Publishing is refused, and the previous results stay, when:
 - the inventory, DataCite or Scholexplorer has no successful harvest in the last 8 days;
 - a required source lost more than 20% of its links since the last published results;
 - DataCite's harvest is incomplete for more than 5% of DataCite-cited datasets.
 
-A failed or blocked stage fails its Action and opens an issue labelled `citations-pipeline`. When a drop in links is real, run the source's Action by hand with `accept_drop` ticked, and the merge's with the source named in `accept_drop`. `force` publishes despite a guard and records that in `manifest.json`.
+As in `python -m citations all`, a failed inventory or harvest doesn't stop the run: the last good one stays in use and the guards decide whether to publish. A run that fails, or whose publishing a guard blocked, opens or updates an issue labelled `citations-pipeline`. When a drop in links is real, run "Weekly citations" by hand with the source named in `accept_drop`. `force` publishes despite a guard and records that in `manifest.json`.
 
 ### Settings
 
@@ -65,7 +69,7 @@ A link is **excluded**, but still published with its reason, when:
 
 ### Test runs on a branch or fork
 
-`.github/workflows/full_run.yml` runs every notebook in order on the branch you choose and keeps the results (`Results/v4`, `Results/v3`, the executed notebooks and the store) as a run artifact. It never commits. Start it from the Actions tab: "Full run (results as artifacts only)", then Run workflow, then pick the branch. GitHub only shows the button for workflows on the default branch. Its store is kept per branch, apart from the weekly store, so re-running a run stopped by the time limit carries on where it stopped; `fresh_store` starts afresh. On a fork, enable Actions and add the `OVERTON_API_KEY` secret first.
+`.github/workflows/full_run.yml` runs the same jobs as the weekly run (`stages.yml`) on the branch you choose and keeps the results (`Results/v4`, `Results/v3`, the executed notebooks, the store and the DataCite snapshot) as a run artifact. It never commits. Start it from the Actions tab: "Full run (results as artifacts only)", then Run workflow, then pick the branch. GitHub only shows the button for workflows on the default branch. Its store is kept per branch, apart from the weekly store, so re-running a run stopped by the time limit carries on where it stopped; `fresh_store` starts afresh. On a fork, enable Actions and add the `OVERTON_API_KEY` secret first.
 
 ## Running locally
 
@@ -75,7 +79,7 @@ export CITATIONS_MAILTO=you@example.org   # optional
 papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb
 ```
 
-Run from the repository root, in the order above. A first run on an empty store fetches every citing work's metadata and takes much longer than later runs. `python -m citations status` shows what ran and which harvest each source is using. `python -m citations all` runs every stage in one go and publishes the same results.
+Run from the repository root, in the order above (the four harvest notebooks can run at the same time). A first run on an empty store fetches every citing work's metadata and takes much longer than later runs. `python -m citations status` shows what ran and which harvest each source is using. `python -m citations all` runs every stage in one go and publishes the same results.
 
 `inspect_results.ipynb` validates and summarises the published results (`pip install -e ".[notebook]"`).
 

@@ -17,7 +17,7 @@ from citations import http as citations_http
 from test_pipeline import FakeFormatter, World
 
 ROOT = Path(__file__).resolve().parent.parent
-# In the order the weekly Actions run them.
+# In the order the weekly run runs them (it runs the four harvests at the same time).
 NOTEBOOKS = [
     "nerc_dataset_DOIs.ipynb",
     "nerc_dataset_citations_dataCite.ipynb",
