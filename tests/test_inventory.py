@@ -6,11 +6,11 @@ import pytest
 from citations_fun import getNERCDataDOIs as inventory
 
 
-def record(doi, publisher="NERC EDS UK Polar Data Centre", citations=0):
+def record(doi, publisher="NERC EDS UK Polar Data Centre", citations=0, related=None):
     """A minimal DataCite record."""
     return {"id": doi, "attributes": {"doi": doi, "publisher": publisher, "titles": [{"title": f"Dataset {doi}"}],
                                       "publicationYear": "2020", "creators": [{"name": "Bloggs, Jo"}],
-                                      "citationCount": citations}}
+                                      "citationCount": citations, "relatedIdentifiers": related}}
 
 
 class FakeResponse:
@@ -43,7 +43,10 @@ class FakeSession:
         self.calls.append((url, params))
         if params is not None:
             assert params["page[cursor]"] == 1 and params["client-id"] == "bl.nerc"
-            return FakeResponse({"data": [record("10.5285/a", citations=2), record("10.5285/b")],
+            related = [{"relationType": "IsReferencedBy", "relatedIdentifier": "10.1/paper", "relatedIdentifierType": "DOI"},
+                       {"relationType": "IsPartOf", "relatedIdentifier": "https://example.org/series"},
+                       {"relationType": "IsCitedBy"}]   # no identifier: left out
+            return FakeResponse({"data": [record("10.5285/a", citations=2, related=related), record("10.5285/b")],
                                  "meta": {"total": self.total},
                                  "links": {"next": "https://api.datacite.org/dois?page%5Bcursor%5D=xyz"}})
         if self.fail:
@@ -69,7 +72,7 @@ def test_cursor_paging_drops_repeats_and_writes_the_inventory(in_tmp, monkeypatc
     written = json.loads((in_tmp / "Results/intermediate_data/nerc_datacite_dois.json").read_text())
     assert written == rows
     assert set(rows[0]) == {"data_publisher", "data_doi", "data_title", "data_publication_year", "data_authors",
-                            "data_citation_count", "data_page_number", "data_self_link"}
+                            "data_citation_count", "data_related_identifiers", "data_page_number", "data_self_link"}
     assert rows[0]["data_citation_count"] == 2 and rows[0]["data_publisher"] == "Polar Data Centre (PDC)"
     assert rows[2]["data_publisher"] == "British Oceanographic Data Centre (BODC)"
 
@@ -88,3 +91,13 @@ def test_a_failed_page_fails_the_stage(in_tmp, monkeypatch):
     with pytest.raises(inventory.requests.HTTPError):
         inventory.getNERCDataDOIs()
     assert not (in_tmp / "Results/intermediate_data/nerc_datacite_dois.json").exists()
+
+
+def test_each_record_keeps_its_related_identifiers(in_tmp, monkeypatch):
+    """The inventory keeps each record's related identifiers, as [relationType, relatedIdentifier] pairs."""
+    monkeypatch.setattr(inventory.requests, "Session", lambda: FakeSession())
+    inventory.getNERCDataDOIs()
+    written = json.loads((in_tmp / "Results/intermediate_data/nerc_datacite_dois.json").read_text())
+    related = {r["data_doi"]: r["data_related_identifiers"] for r in written}
+    assert related["10.5285/a"] == [["IsReferencedBy", "10.1/paper"], ["IsPartOf", "https://example.org/series"]]
+    assert related["10.5285/b"] == []

@@ -25,7 +25,11 @@ def getNERCDataDOIs():
     skip a page that failed and write a short list.
 
     Each record also carries `data_citation_count`, DataCite's citationCount,
-    which the DataCite notebook uses to find the cited datasets.
+    which the DataCite notebook uses to find the cited datasets, and
+    `data_related_identifiers`, the record's links as [relationType,
+    relatedIdentifier] pairs, which it checks DataCite's events against
+    (citations_fun/checkEvents.py). Both come with the records already
+    downloaded here: no extra requests.
     """
 
     
@@ -129,6 +133,11 @@ def getNERCDataDOIs():
                 "data_publication_year": publicationYear,
                 "data_authors": processed_creators,
                 "data_citation_count": int(attributes.get('citationCount') or 0),
+                "data_related_identifiers": [
+                    [rel.get('relationType'), rel.get('relatedIdentifier')]
+                    for rel in attributes.get('relatedIdentifiers') or []
+                    if isinstance(rel, dict) and rel.get('relatedIdentifier')
+                ],
                 "data_page_number": p,
                 "data_self_link": url,
             }
