@@ -146,7 +146,10 @@ def getPublicationInfo(datacite_doi_events_df, workers=4):
             if error is not None:
                 errors += 1
                 print(f"[Error] Failed to fetch {pubdoi}: {error}")
-                info = {k: FAILED for k in ("pub_title", "pub_date", "pub_authors", "pub_publisher", "pub_type")}
+                # Says so in the text columns, as before; a date column holds a date or v3's
+                # "Info not given" (it said "API request failed", which reached publicationYear).
+                info = {k: FAILED for k in ("pub_title", "pub_authors", "pub_publisher", "pub_type")}
+                info["pub_date"] = MISSING
         else:
             info = {"pub_title": "not a doi", "pub_date": MISSING, "pub_authors": "not a doi",
                     "pub_publisher": "not a doi", "pub_type": "not a doi"}

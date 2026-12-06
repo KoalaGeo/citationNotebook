@@ -160,13 +160,15 @@ def pub_year(value):
         value: A date: ``D/M/YYYY``, ``YYYY-MM-DD``, ``YYYY-MM`` or ``YYYY``.
 
     Returns:
-        The year as text; None for "Info not given" or no date. It used to
-        print each date it couldn't read, which filled the notebook with "None".
+        The four-digit year in it, as text; None when it has none, such as
+        "Info not given" or "API request failed", so the column only ever
+        holds years (it used to copy such text across, and to print each date
+        it couldn't read, which filled the notebook with "None").
     """
-    if not isinstance(value, str) or value == "Info not given":
+    if not isinstance(value, str):
         return None
-    parts = value.split("/")
-    return parts[2] if len(parts) > 2 else value.split("-")[0]
+    found = re.search(r"\b(\d{4})\b", value)
+    return found.group(1) if found else None
 
 
 def merge_citation_dfs(df_list):

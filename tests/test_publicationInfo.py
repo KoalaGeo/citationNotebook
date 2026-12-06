@@ -57,3 +57,16 @@ def test_many_failed_lookups_refuse_the_results(monkeypatch):
     df = pd.DataFrame({"data_doi": ["10.5285/a"], "pub_doi": ["https://doi.org/10.1/x"]})
     with pytest.raises(ResultRefused):
         info.getPublicationInfo(df)
+
+
+def test_a_failed_lookup_has_no_date(monkeypatch):
+    """A lookup that fails (under the error limit) says so in the title and so on, but its date is "Info not given"."""
+    def fake_map(fn, items, **kw):
+        return {i: (None, OSError("down")) if i.endswith("/bad") else
+                ({"pub_title": "T", "pub_date": "2020", "pub_authors": [], "pub_publisher": "P", "pub_type": "journal-article"}, None)
+                for i in items}
+    monkeypatch.setattr(info, "map_parallel", fake_map)
+    dois = ["https://doi.org/10.1/bad"] + [f"https://doi.org/10.1/{i}" for i in range(60)]
+    out = info.getPublicationInfo(pd.DataFrame({"data_doi": ["10.5285/a"] * len(dois), "pub_doi": dois}))
+    failed = out[out["pub_doi"] == "10.1/bad"].iloc[0]
+    assert failed["pub_title"] == "API request failed" and failed["pub_date"] == "Info not given"

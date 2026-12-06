@@ -156,8 +156,9 @@ def test_merged_rows_have_no_false_dates():
 
 
 @pytest.mark.parametrize("value, expected", [
-    ("12/6/2019", "2019"), ("2019-06-12", "2019"), ("2019", "2019"),
+    ("12/6/2019", "2019"), ("2019-06-12", "2019"), ("2019", "2019"), ("2019-06", "2019"),
     ("Info not given", None), (None, None), (False, None),
+    ("API request failed", None), ("Error occurred", None), ("", None),   # never text in the year column
 ])
 def test_pub_year(value, expected, capsys):
     """The year of a D/M/YYYY or ISO date; None, quietly, when there is no date."""
