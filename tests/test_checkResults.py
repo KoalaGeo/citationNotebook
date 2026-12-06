@@ -5,6 +5,12 @@ import pytest
 from citations_fun import checkResults
 
 
+@pytest.fixture(autouse=True)
+def no_accepted_drop(monkeypatch):
+    """Each test starts with no drop accepted, whatever the environment says (a full run can set it)."""
+    monkeypatch.delenv("CITATIONS_ACCEPT_DROP", raising=False)
+
+
 def links(n, repeat=1):
     """A stage result with `n` distinct dataset and publication pairs, each repeated `repeat` times."""
     rows = [{"data_doi": "10.5285/d", "pub_doi": f"10.1/{i}"} for i in range(n)] * repeat

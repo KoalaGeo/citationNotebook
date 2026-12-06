@@ -37,7 +37,6 @@ concurrency:
 env:
   PYTHONUNBUFFERED: "1"
   CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
-  CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
 
 jobs:
   inventory:
@@ -82,6 +81,9 @@ jobs:
             results: latest_results_overton
     env:
       OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      # Only the source stages check for a drop in links; set here, not for the
+      # whole workflow, so the tests in the inventory job aren't affected.
+      CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
