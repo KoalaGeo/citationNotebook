@@ -8,7 +8,7 @@ A Python pipeline that harvests the links between NERC Environmental Data Servic
 
 - `python -m citations all` runs every stage: inventory, harvest, works, merge, publish.
 - State between runs is a SQLite store, `data/citations.sqlite`, which is never committed.
-- Two runtime dependencies: `requests` and `urllib3`.
+- Two runtime dependencies: `requests` and `urllib3`. PyYAML is an optional extra, only for `python -m citations.candidates`.
 
 ## Repository structure
 
@@ -35,7 +35,8 @@ citationNotebook/
 │   ├── reconcile.py       comparison with DataCite's citationCount
 │   ├── guards.py          checks before publishing
 │   ├── publish.py         stage 5: Results/v4, Results/v3, manifest
-│   └── candidates.py      links to add to DataCite records, for review (reads Results/v4)
+│   ├── candidates.py      links to add to DataCite records, for review (reads Results/v4)
+│   └── candidates.yml     its mappings: sources, identifier and relation types, title patterns
 ├── tests/                 offline tests; conftest.py has the fake HTTP client
 ├── Results/
 │   ├── v4/                published results (written by the workflow)

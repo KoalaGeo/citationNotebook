@@ -1,0 +1,41 @@
+# Mappings for `python -m citations.candidates`: how the published links become
+# rows of the two DataCite candidate lists. To change them, copy this file and
+# pass the copy with --config. A section left out of the copy keeps the values
+# here. See docs/3-features/datacite-candidates.md.
+
+# Source labels, from the `sources` column of links.csv, whose links DataCite
+# already has. A counted link that none of them found is listed as missing.
+# Shell-style patterns: * matches anything.
+datacite_sources:
+  - datacite
+  - "datacite:*"
+
+# How each identifier type (`citing_id_type`) is written as a DataCite related
+# identifier. `type` is the relatedIdentifierType. `value` is `bare` for the
+# identifier without the prefix the pipeline gives it (pmid:123 is written 123,
+# hdl:10394/1 is written 10394/1), or `url` for a resolvable link. An
+# identifier type not listed is written as a URL.
+identifier_types:
+  doi: {type: DOI, value: bare}
+  pmid: {type: PMID, value: bare}
+  handle: {type: Handle, value: bare}
+  pmc: {type: URL, value: url}
+  url: {type: URL, value: url}
+
+# The relationType to add for each relation a counted link has from the
+# dataset's side (`relation_type` in links.csv). A relation not listed is added
+# as it is. One mapped to ~ (nothing) is left out of the list.
+relation_types:
+  IsCitedBy: IsCitedBy
+  IsReferencedBy: IsReferencedBy
+  IsSupplementTo: IsSupplementTo
+  # The citing work supplements the dataset. Data centres usually write the
+  # other way round, "dataset IsSupplementTo article": change this to
+  # IsSupplementTo to follow that.
+  IsSupplementedBy: IsSupplementedBy
+
+# Regular expressions taken out of titles, case ignored, before comparing them
+# to find datasets that may be versions of one product.
+title_ignore:
+  - '\(?\b(?:v|ver|version)\s*\.?\s*\d+(?:\.\d+)*\)?'   # V2, (v1.1), version 3
+  - '\b(?:19|20)\d{2}\b'                                  # years

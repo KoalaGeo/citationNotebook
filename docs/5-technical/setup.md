@@ -13,8 +13,9 @@ updated: 2026-12-06
 Python 3.10 or later.
 
 ```
-pip install -e ".[test]"         # the pipeline and pytest
+pip install -e ".[test]"         # the pipeline, pytest and PyYAML
 pip install -e ".[notebook]"     # also pandas, matplotlib and JupyterLab, for inspect_results.ipynb
+pip install -e ".[candidates]"   # also PyYAML, for python -m citations.candidates
 ```
 
 This installs the `citations` command; `python -m citations` does the same.
@@ -69,4 +70,4 @@ The store's tables are described in [Data store](data-store.md). For the publish
 python -m citations.candidates --centre NGDC
 ```
 
-writes, from the published results, the links a data centre could add to its DataCite records, for review. See [DataCite candidate lists](../3-features/datacite-candidates.md).
+writes, from the published results, the links a data centre could add to its DataCite records, for review. Its mappings are in `citations/candidates.yml`; `--config` takes a changed copy. It needs PyYAML (the `candidates` or `test` extra). See [DataCite candidate lists](../3-features/datacite-candidates.md).

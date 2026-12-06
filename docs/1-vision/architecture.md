@@ -65,7 +65,8 @@ citations/
 ├── reconcile.py       comparison with DataCite's citationCount
 ├── guards.py          the checks before publishing
 ├── publish.py         writing Results/v4 and Results/v3, and the manifest
-└── candidates.py      lists of links to add to DataCite records, for review (reads Results/v4)
+├── candidates.py      lists of links to add to DataCite records, for review (reads Results/v4)
+└── candidates.yml     the mappings those lists use
 ```
 
 ## Concurrency

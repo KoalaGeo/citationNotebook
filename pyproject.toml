@@ -15,7 +15,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "PyYAML>=6"]
+# python -m citations.candidates reads its mappings from citations/candidates.yml
+candidates = ["PyYAML>=6"]
 # inspect_results.ipynb
 notebook = ["pandas>=2.0", "numpy", "matplotlib", "jupyterlab"]
 
@@ -24,6 +26,9 @@ citations = "citations.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["citations*"]
+
+[tool.setuptools.package-data]
+citations = ["candidates.yml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

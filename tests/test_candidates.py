@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 
+import pytest
+
 from citations import candidates
 from citations.publish import DATASET_COLUMNS, LINK_COLUMNS, WORK_COLUMNS, write_csv
 
@@ -121,3 +123,78 @@ def test_version_groups_file(tmp_path):
     assert list(rows[0]) == candidates.VERSION_COLUMNS
     assert [r["doi"] for r in rows] == ["10.5285/a", "10.5285/b"]
     assert read(out / "missing_paper_links.csv") == []
+
+
+def test_the_packaged_mappings_are_the_defaults():
+    """`candidates.yml` ships with every section, and no file means those defaults."""
+    defaults = candidates.default_mappings()
+    assert candidates.load_mappings() is defaults
+    assert defaults.datacite_sources == ("datacite", "datacite:*")
+    assert defaults.identifier_types["doi"] == ("DOI", "bare")
+    assert defaults.identifier_types["pmc"] == ("URL", "url")
+    assert defaults.relation_types["IsCitedBy"] == "IsCitedBy"
+    assert len(defaults.title_ignore) == 2
+
+
+def test_a_config_file_changes_the_mappings(tmp_path):
+    """A copy of the mappings changes the sources, identifier types and relations; a section left out keeps its default."""
+    write_results(tmp_path, [dataset("10.5285/a", "Rocks V1"), dataset("10.5285/b", "Rocks V2")], [
+        link("10.5285/a", "10.1/cited", ["scholexplorer"]),
+        link("10.5285/a", "10.1/supplement", ["scholexplorer"], relation_type="IsSupplementTo"),
+        link("10.5285/a", "pmid:123", ["overton"], citing_id_type="pmid"),
+        link("10.5285/a", "10.1/meta", ["datacite:metadata"], relation_type="IsReferencedBy"),
+        link("10.5285/a", "10.1/counted", ["datacite"]),
+    ], [])
+    config = tmp_path / "mappings.yml"
+    config.write_text(
+        "datacite_sources: [datacite]\n"
+        "identifier_types:\n  doi: {type: DOI, value: url}\n  pmid: {type: URL, value: url}\n"
+        "relation_types:\n  IsCitedBy: IsReferencedBy\n  IsSupplementTo: ~\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    assert candidates.main(["--results", str(tmp_path), "--config", str(config), "--out", str(out)]) == 0
+    rows = read(out / "missing_paper_links.csv")
+    assert [(r["relatedIdentifier"], r["relatedIdentifierType"], r["relationType"]) for r in rows] == [
+        ("https://doi.org/10.1/cited", "DOI", "IsReferencedBy"),
+        ("https://doi.org/10.1/meta", "DOI", "IsReferencedBy"),   # not listed in datacite_sources any more
+        ("https://pubmed.ncbi.nlm.nih.gov/123/", "URL", "IsReferencedBy"),
+    ]
+    assert [r["doi"] for r in read(out / "version_groups.csv")] == ["10.5285/a", "10.5285/b"]   # default title_ignore
+
+
+def test_title_ignore_changes_the_version_groups(tmp_path):
+    """`title_ignore` decides which titles match."""
+    config = tmp_path / "mappings.yml"
+    config.write_text("title_ignore: ['\\bsheet \\w+']\n", encoding="utf-8")
+    mappings = candidates.load_mappings(config)
+    assert candidates.title_stem("Geology sheet SK12 (V2)", mappings) == "geology v2"
+    datasets = as_csv(tmp_path, DATASET_COLUMNS, [dataset("10.5285/a", "Geology sheet SK12"),
+                                                  dataset("10.5285/b", "Geology sheet NT03"),
+                                                  dataset("10.5285/c", "Geology V2")])
+    assert [r["doi"] for r in candidates.version_groups(datasets, [], mappings=mappings)] == ["10.5285/a", "10.5285/b"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("datacite_source: [datacite]\n", "unknown setting datacite_source"),
+    ("datacite_sources: datacite\n", "datacite_sources must be"),
+    ("identifier_types:\n  doi: DOI\n", "identifier_types must be"),
+    ("identifier_types:\n  doi: {type: DOI, value: link}\n", "identifier_types must be"),
+    ("relation_types: [IsCitedBy]\n", "relation_types must be"),
+    ("title_ignore: ['(unclosed']\n", "is not a regular expression"),
+    ("- datacite\n", "expected settings"),
+    ("relation_types: {IsCitedBy: [\n", "not valid YAML"),
+])
+def test_a_bad_config_is_refused(tmp_path, capsys, text, message):
+    """A mistake in the mappings stops the command with exit code 2 and says what is wrong; nothing is written."""
+    config = tmp_path / "mappings.yml"
+    config.write_text(text, encoding="utf-8")
+    out = tmp_path / "out"
+    assert candidates.main(["--results", str(tmp_path), "--config", str(config), "--out", str(out)]) == 2
+    assert message in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_a_missing_config_file_is_refused(tmp_path, capsys):
+    """A config file that doesn't exist stops the command with exit code 2."""
+    assert candidates.main(["--config", str(tmp_path / "nowhere.yml"), "--out", str(tmp_path / "out")]) == 2
+    assert "Can't read the mappings" in capsys.readouterr().err
