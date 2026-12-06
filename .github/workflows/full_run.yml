@@ -8,10 +8,10 @@ name: Full run (results as artifacts only)
 # the branch you pick.)
 #
 # The stages run as separate jobs, each with GitHub's 6-hour limit, and pass
-# their files to the next as artifacts, as the weekly Actions pass them through
-# git. DataCite, Scholexplorer and Overton run at the same time. A source stage
-# that fails, or refuses its results, leaves the committed results in use for the
-# merge, as on a weekly run.
+# their files to the next as artifacts, as weekly_citations.yml does (which then
+# commits them). DataCite, Scholexplorer and Overton run at the same time. A
+# source stage that fails, or refuses its results, leaves the committed results in
+# use for the merge, as on a weekly run.
 #
 # The artifact "full-run-<branch>-<run id>" holds Results/v3, the stages' results
 # in Results/intermediate_data and the executed notebooks.

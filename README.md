@@ -6,21 +6,21 @@ This is not a complete list of every citation, and some of the citations it find
 
 ## How it runs
 
-Each stage is a Jupyter notebook, run weekly by a GitHub Action with [papermill](https://papermill.readthedocs.io/). The Action commits the stage's output files back to `main`. The executed copy of each notebook is saved in `executed_notebooks/`, which is where to look for errors.
+Each stage is a Jupyter notebook, run with [papermill](https://papermill.readthedocs.io/) by one GitHub Action, `.github/workflows/weekly_citations.yml`, every Sunday from 00:17 UTC. It runs the tests, then the inventory, then the DataCite, Scholexplorer and Overton stages at the same time, then the merge, each as a separate job. A full run takes about two hours. The last job commits what every stage that succeeded produced back to `main`, in one commit. The executed copy of each notebook is saved in `executed_notebooks/`; for a stage that failed, it is kept with the run, as the artifact `failed-<stage>-<run id>`, which is where to look for errors.
 
-| Stage (Action) | Notebook | Schedule (Sunday, UTC) | Output |
-|---|---|---|---|
-| NERC dataset DOIs from DataCite | `nerc_dataset_DOIs.ipynb` | 00:00 | `Results/intermediate_data/nerc_datacite_dois.json` |
-| DataCite citation events | `nerc_dataset_citations_dataCite.ipynb` | 02:00 | `Results/intermediate_data/latest_results_dataCite.csv` / `.pkl` |
-| Scholexplorer (Scholix v3) | `nerc_dataset_citations_scholix.ipynb` | 04:00 | `Results/intermediate_data/latest_results_scholex.csv` / `.pkl` |
-| Overton policy documents | `nerc_dataset_citations_overton.ipynb` | 12:00 | `Results/intermediate_data/latest_results_overton.csv` / `.pkl` |
-| Merge, filter, citation strings | `nerc_dataset_citations_merge_results.ipynb` | 23:00 | `Results/v3/latest_results.csv` / `.json`, `Results/v3/filtered_out_df.csv` |
+| Stage (job) | Notebook | Output |
+|---|---|---|
+| NERC dataset DOIs from DataCite (`inventory`) | `nerc_dataset_DOIs.ipynb` | `Results/intermediate_data/nerc_datacite_dois.json` |
+| DataCite citation events (`sources`, `dataCite`) | `nerc_dataset_citations_dataCite.ipynb` | `Results/intermediate_data/latest_results_dataCite.csv` / `.pkl` |
+| Scholexplorer, Scholix v3 (`sources`, `scholex`) | `nerc_dataset_citations_scholix.ipynb` | `Results/intermediate_data/latest_results_scholex.csv` / `.pkl` |
+| Overton policy documents (`sources`, `overton`) | `nerc_dataset_citations_overton.ipynb` | `Results/intermediate_data/latest_results_overton.csv` / `.pkl` |
+| Merge, filter, citation strings (`merge`) | `nerc_dataset_citations_merge_results.ipynb` | `Results/v3/latest_results.csv` / `.json`, `Results/v3/filtered_out_df.csv` |
 
-The three source stages each read `nerc_datacite_dois.json`, which also standardises the data centre names. The merge stage reads their `.pkl` files, so it uses whatever the source stages last committed. Each Action can also be run by hand from the Actions tab.
+The three source stages each read `nerc_datacite_dois.json`, which also standardises the data centre names, and the merge reads their `.pkl` files: from this run for the stages that succeeded, otherwise as last committed. The Action can also be run by hand from the Actions tab ("Weekly citations", Run workflow), choosing which source stages to run; the inventory and the merge always run. It commits only on the default branch.
 
 The inventory stage checks that it found every DOI DataCite reports for `bl.nerc`, and keeps each record's related identifiers. The DataCite stage takes the citations DataCite counts for each cited dataset, including those recorded with the article as subject (citations from journal reference lists, which Crossref deposits as "article references dataset"). It drops the events whose link is no longer in DataCite's records: DataCite keeps an event after the record it came from changes, so a link a data centre had replaced or removed was still counted (`citations_fun/checkEvents.py`).
 
-**A failed stage keeps the previous results.** Each source stage refuses to write results that are empty, that hold more than 20% fewer dataset/publication pairs than the results it last committed, or for which more than 2% of its requests failed (`citations_fun/checkResults.py`). The notebook then fails, the Action commits nothing, and the run is annotated with the reason. The inventory stage does the same when it finds fewer DOIs than DataCite reports. When a drop is real, run the source's Action by hand and tick `accept_drop`.
+**A failed stage keeps the previous results.** Each source stage refuses to write results that are empty, that hold more than 20% fewer dataset/publication pairs than the results it last committed, or for which more than 2% of its requests failed (`citations_fun/checkResults.py`). The notebook then fails, that stage's results are not committed, and the run is annotated with the reason; the other stages carry on, using the results already committed for the failed one. The inventory stage does the same when it finds fewer DOIs than DataCite reports. Failing tests stop the run before anything is fetched. When a drop is real, run "Weekly citations" by hand with that source selected and tick `accept_drop`.
 
 The merge stage:
 - counts only citations and supplements of a dataset by a work that is not itself a NERC dataset (`citations_fun/relationClasses.py`); similarity recommendations, versions and parts, documentation and links between NERC datasets are not counted
