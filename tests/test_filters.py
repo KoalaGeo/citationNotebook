@@ -79,3 +79,11 @@ def test_the_same_work_twice_is_filtered_out():
     kept, filtered = filterCitations(df)
     assert kept["pub_doi"].tolist() == ["10.5194/essd-18-1243-2026"]
     assert filtered["pub_doi"].tolist() == ["10.5194/essd-2025-67"]
+
+def test_a_nerc_dataset_citing_another_is_kept():
+    """Another NERC dataset citing the dataset counts, as in DataCite's citationCount; a similar one doesn't."""
+    kept, filtered = kept_and_filtered(row(relation_type="IsRelatedTo/cites", source_id="scholex", pub_doi="10.5285/other"))
+    assert len(kept) == 1 and filtered == []
+    kept, filtered = kept_and_filtered(row(relation_type="IsRelatedTo/hasamongtopnsimilardocuments", source_id="scholex",
+                                           pub_doi="10.5285/other"))
+    assert kept == [] and len(filtered) == 1

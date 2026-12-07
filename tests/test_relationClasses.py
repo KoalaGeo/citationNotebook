@@ -31,7 +31,7 @@ def test_relation_class(relation, source, pub, klass):
 def test_only_citations_and_supplements_are_counted():
     """is_counted is True for citations and supplements, and nothing else."""
     df = pd.DataFrame({"relation_type": ["IsRelatedTo/cites", "IsRelatedTo/hasamongtopnsimilardocuments",
-                                         "is-supplement-to", "IsRelatedTo/cites"],
-                       "source_id": ["scholex", "scholex", "datacite-related", "scholex"],
-                       "pub_doi": ["10.1/a", "10.5285/x", "10.1/b", "10.5285/y"]})
+                                         "is-supplement-to", "is-documented-by"],
+                       "source_id": ["scholex", "scholex", "datacite-related", "datacite-related"],
+                       "pub_doi": ["10.1/a", "10.5285/x", "10.1/b", "10.1/c"]})
     assert rc.is_counted(df).tolist() == [True, False, True, False]
