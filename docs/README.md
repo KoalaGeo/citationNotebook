@@ -1,7 +1,7 @@
 ---
 title: Documentation
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # NERC EDS dataset citations: documentation
@@ -42,7 +42,7 @@ The [project README](../README.md) is the short version: what changed from v3, h
 | **Dataset** | A DOI registered to the DataCite client `bl.nerc`. The inventory lists them all, cited or not. |
 | **Citing work** | Anything linked to a dataset: an article, preprint, report, policy document, web page or another dataset. Identified by a DOI where it has one, else a URL, PubMed, PubMed Central or Handle identifier. |
 | **Link** | One dataset and one citing work, with every source that reported it. |
-| **Relation class** | What kind of link it is: `citation`, `supplement`, `documentation`, `other`, `dataset-link`, `version-or-part` or `similarity`. Only included citations and supplements are **counted**. |
+| **Relation class** | What kind of link it is: `citation`, `supplement`, `documentation`, `other`, `dataset-link`, `version-or-part` or `similarity`. Only included citations and supplements are **counted**, by any work, another NERC dataset included. |
 | **Excluded link** | A link that breaks an exclusion rule (a comment, a peer review, a work older than the dataset ...). It is published with its reason, never deleted. |
 | **Source** | An API the links come from: DataCite, Scholexplorer, Overton and Crossref. |
 | **Run** | One stage, or one source's harvest, recorded in the store with its status. |

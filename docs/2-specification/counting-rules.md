@@ -1,7 +1,7 @@
 ---
 title: Counting rules
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Counting rules
@@ -48,13 +48,13 @@ Relations where the dataset is the one citing or deriving (`References`, `Cites`
 | `supplement` | `IsSupplementTo`, `IsSupplementedBy` (either direction: data centres write "dataset IsSupplementTo article", DataCite counts "article is-supplement-to dataset") | yes |
 | `documentation` | `IsDocumentedBy`, `IsDescribedBy`, `IsReviewedBy` | no, related |
 | `other` | `IsRequiredBy`, `IsSourceOf`, `Compiles` | no, related |
-| `dataset-link` | any of the four classes above, where the citing work is itself a NERC dataset (`10.5285/...`) | no, related dataset |
+| `dataset-link` | any of the four classes above, where the citing work is itself a NERC dataset (`10.5285/...`) | yes when its relation is a citation or supplement, as DataCite's `citationCount` counts it; otherwise no, related dataset |
 | `version-or-part` | `IsPartOf`, `HasPart`, `IsNewVersionOf`, `IsPreviousVersionOf`, `HasVersion`, `IsVersionOf`, `Continues`, `IsContinuedBy`, `IsVariantFormOf`, `IsOriginalFormOf`, `Obsoletes`, `IsObsoletedBy`, `IsIdenticalTo` | no, related dataset |
 | `similarity` | Scholexplorer `HasAmongTopNSimilarDocuments` | no, related dataset |
 
 When sources disagree about one pair, the most specific class wins, in this order: `citation`, `supplement`, `documentation`, `other`, `version-or-part`, `similarity`. For example DataCite saying an article references a dataset beats Scholexplorer saying the two are similar.
 
-**`counted`** is true for links that are *included* and of class `citation` or `supplement`. Catalogues and the widget should show the rest as related datasets and documents, never in the citation count.
+**`counted`** is true for links that are *included* and whose relation is a citation or a supplement: class `citation` or `supplement`, or a `dataset-link` whose relation is one. Who the citing work is doesn't matter: another NERC dataset citing a dataset counts, as it does in DataCite's `citationCount` (it was not counted before December 2026). Catalogues and the widget should show the rest as related datasets and documents, never in the citation count; `dataset-link` lets them show which citations come from other NERC datasets.
 
 **Preprints** are counted like any other citing work, whether or not they have since been published. A preprint and the article it became are not yet merged, so a dataset cited by both is counted twice (see [Known limitations](#known-limitations)).
 

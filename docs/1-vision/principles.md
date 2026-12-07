@@ -1,7 +1,7 @@
 ---
 title: Principles
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Principles
@@ -22,7 +22,7 @@ A link that breaks an exclusion rule is published with `status = excluded` and a
 
 ## 3. Count only what is a citation
 
-Every link keeps its relation, turned round to the dataset's side, and gets a [relation class](../2-specification/counting-rules.md). Only included `citation` and `supplement` links are counted. Similarity recommendations, versions, parts and links between NERC datasets are published as related links.
+Every link keeps its relation, turned round to the dataset's side, and gets a [relation class](../2-specification/counting-rules.md). Only included citations and supplements are counted, whoever the citing work is: another NERC dataset citing a dataset counts, as in DataCite's `citationCount`. Similarity recommendations, versions and parts are published as related links.
 
 *Why:* v3 counted every Scholexplorer relation as a citation; similarity recommendations alone were 44% of its rows.
 

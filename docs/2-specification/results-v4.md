@@ -1,7 +1,7 @@
 ---
 title: Results/v4
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Results/v4
@@ -97,7 +97,7 @@ erDiagram
     }
 ```
 
-A link joins one dataset to one citing work, and every link, work and reconciliation row comes from the same run, which the manifest describes. When the citing work is itself a NERC dataset, its `citing_id` is that dataset's DOI and the link is a `dataset-link`.
+A link joins one dataset to one citing work, and every link, work and reconciliation row comes from the same run, which the manifest describes. When the citing work is itself a NERC dataset, its `citing_id` is that dataset's DOI and the link is a `dataset-link`; it is counted when its relation is a citation or a supplement.
 
 ## links
 
@@ -110,7 +110,7 @@ A link joins one dataset to one citing work, and every link, work and reconcilia
 | `citing_id_type` | string | `doi`, `url`, `pmid`, `pmc` or `handle` |
 | `relation_type` | string | DataCite vocabulary, from the dataset's side |
 | `relation_class` | string | see [relation classes](counting-rules.md#relation-classes) |
-| `counted` | boolean | included `citation` or `supplement` |
+| `counted` | boolean | included, and its relation is a citation or a supplement: class `citation` or `supplement`, or a `dataset-link` with such a relation |
 | `status` | string | `included` or `excluded` |
 | `exclusion_reason` | string | see [exclusions](counting-rules.md#exclusions); empty when included |
 | `sources` | JSON list | e.g. `["datacite:crossref", "scholexplorer"]` |
@@ -155,7 +155,7 @@ A link joins one dataset to one citing work, and every link, work and reconcilia
 
 ## reconciliation
 
-For each dataset cited by DataCite or by the pipeline: `doi`, `data_centre`, `datacite_citation_count`, `datacite_links_harvested` (DataCite citing works harvested), `missing_vs_datacite`, `datacite_links_counted`, `datacite_links_dataset_link`, `datacite_links_excluded`, `datacite_links_other_class` (how DataCite's links were classified here), `pipeline_counted`, `pipeline_counted_not_in_datacite`, `pipeline_all_links` and `complete`. Sorted with the most missing first. See [Reconciliation](../3-features/reconciliation.md).
+For each dataset cited by DataCite or by the pipeline: `doi`, `data_centre`, `datacite_citation_count`, `datacite_links_harvested` (DataCite citing works harvested), `missing_vs_datacite`, `datacite_links_counted`, `datacite_links_dataset_link`, `datacite_links_excluded`, `datacite_links_other_class` (how DataCite's links were classified here: counted, excluded and other class, included but not counted, add up to the DataCite links found; dataset link counts those from another NERC dataset, counted or not), `pipeline_counted`, `pipeline_counted_not_in_datacite`, `pipeline_all_links` and `complete`. Sorted with the most missing first. See [Reconciliation](../3-features/reconciliation.md).
 
 ## manifest.json
 

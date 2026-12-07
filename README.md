@@ -38,7 +38,7 @@ Everything between stages is kept in a SQLite store, `data/citations.sqlite`. Se
 | `reconciliation.csv` | dataset, compared with DataCite's `citationCount` |
 | `manifest.json` | run: source status, counts, guard results and a hash of every file |
 
-A link is **counted** when it is an included citation or supplement. Other links (documentation, versions, similar or related datasets) are published as related, never counted. Excluded links (comments, peer reviews, works much older than the dataset ...) are published with their reason, never deleted. See [Counting rules](docs/2-specification/counting-rules.md), [Results/v4](docs/2-specification/results-v4.md) and [Results/v3](docs/2-specification/results-v3.md).
+A link is **counted** when it is an included citation or supplement, by any work, another NERC dataset included (as DataCite's `citationCount` counts it). Other links (documentation, versions, similar datasets) are published as related, never counted. Excluded links (comments, peer reviews, works much older than the dataset ...) are published with their reason, never deleted. See [Counting rules](docs/2-specification/counting-rules.md), [Results/v4](docs/2-specification/results-v4.md) and [Results/v3](docs/2-specification/results-v3.md).
 
 `inspect_results.ipynb` validates and summarises the published results, and checks that `Results/v3` keeps the shape and types the EDS citation API needs. See [Inspection notebook](docs/3-features/inspect-notebook.md).
 
