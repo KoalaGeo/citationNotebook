@@ -83,6 +83,7 @@ def process_citation_results(scholex_df):
         'relation_type', 'pub_doi', 'pub_title', 'pub_date', 'pub_authors', "pub_type", "pub_publisher", 'source_id'
     ]]   
 
-    scholex_df_drop_names.to_csv("Results/intermediate_data/latest_results_scholex.csv", index= False )
-    
+    # Not written here: the notebook writes the final results once, after checking
+    # them against the last committed ones (citations_fun/checkResults.py).
+
     return scholex_df_drop_names

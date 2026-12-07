@@ -9,10 +9,27 @@ from pathlib import Path
 
 
 
+class InventoryIncomplete(RuntimeError):
+    """Fewer unique DOIs were downloaded than DataCite reports for the client."""
+
+
 def getNERCDataDOIs():
     """
     A function to collect all the datasets published by NERC on DataCite
 
+    Pages by cursor, which has no 10,000-record limit and skips no pages
+    (page-number paging missed some DOIs and repeated others), drops repeated
+    records, and raises if the number of unique DOIs is not the total DataCite
+    reports, or if a page cannot be fetched. The notebook then fails, the
+    Action commits nothing, and the previous list stays in use: it used to
+    skip a page that failed and write a short list.
+
+    Each record also carries `data_citation_count`, DataCite's citationCount,
+    which the DataCite notebook uses to find the cited datasets, and
+    `data_related_identifiers`, the record's links as [relationType,
+    relatedIdentifier] pairs, which it checks DataCite's events against
+    (citations_fun/checkEvents.py). Both come with the records already
+    downloaded here: no extra requests.
     """
 
     
@@ -65,7 +82,7 @@ def getNERCDataDOIs():
     session = requests.Session()
     retries = Retry(
         total=5,
-        backoff_factor=0.5,
+        backoff_factor=1,
         status_forcelist=[429, 500, 502, 503, 504], 
         raise_on_status=False  
     )
@@ -74,74 +91,32 @@ def getNERCDataDOIs():
     session.mount("http://", adapter)
   
     url = 'https://api.datacite.org/dois'
-    params = {"client-id": "bl.nerc", "page": 1}
-    headers = {"Accept": "application/json", 'client-id': 'bl.nerc'}
+    params = {"client-id": "bl.nerc", "page[size]": 1000, "page[cursor]": 1}
+    headers = {"Accept": "application/json"}
     dataCiteInfo = []  # create an empty list in which all the DataCite info will be placed
+    seen, duplicates, total = set(), 0, None
 
-
-    # send a request to get initial info from DataCite
-    try:
-        r = session.get(url, headers=headers, params=params)
-        r.raise_for_status()
-    except requests.exceptions.RequestException as e:
-        print(f"Initial API request failed: {e}")
-        return pd.DataFrame()  # Return an empty DataFrame on failure
-    # parse the json 
-    try:
-        r_json = r.json()
-        totalPages = r_json.get('meta', {}).get('totalPages', 0)
-        # totalRecords = r_json.get('meta', {}).get('total', 0)
-        next_url = r_json.get('links', {}).get('next')
-    except ValueError as e:
-        print(f"Error parsing JSON from initial request: {e}")
-        return 
-    
-    # print(f"Total records: {totalRecords}, Total pages: {totalPages}")
-
-
-
-    #loop through pages
-    for p in range(1, totalPages + 1):
-        if p == 1:
-            data = r_json
-            # url = 'https://api.datacite.org/dois?page=1'
-            #url = 'https://api.datacite.org/dois?client-id=bl.nerc&page%5Bnumber%5D=130&page%5Bsize%5D=25&client-id=bl.nerc' # last page url number 130
-        else:
-            if not next_url:
-                print("No next page URL provided. Ending loop.")
-                break
-
-            # make next request
-            try:
-                r = session.get(next_url, headers=headers)
-                # wait for a bit, doing it too quickly may be overloading the server? often gives a 503 status error
-                # time.sleep(1)
-                r.raise_for_status()
-            except requests.exceptions.RequestException as e:
-                print(f"Request for page {p} failed: {e}")
-                continue
-
-            try:
-                data = r.json()
-            except ValueError as e:
-                print(f"Error decoding JSON on page {p}: {e}")
-                continue
-        
+    # loop through pages, following each page's "next" link (it carries the cursor)
+    for p in range(1, 1001):
+        r = session.get(url, headers=headers, params=params, timeout=60)
+        r.raise_for_status()  # a failed page fails the stage rather than being skipped
+        data = r.json()
+        if total is None:
+            total = data.get('meta', {}).get('total')
         records = data.get('data', [])
 
-        # loop through records on this page 
+        # loop through records on this page
         for record in records:
             attributes = record.get('attributes', {})
             publisher = attributes.get('publisher', '')
             doi = attributes.get('doi', '')
+            if doi.lower() in seen:
+                duplicates += 1
+                continue
+            seen.add(doi.lower())
             title_unprocessed = attributes.get('titles', [])
-            # dates = attributes.get('dates', '')
             publicationYear = attributes.get('publicationYear', '')
             creators = attributes.get('creators', [])
-            registered = attributes.get('registered', '') # is this correct? normally get it like this r.json()['data']['attributes']['registered'],
-
-            page_number = data.get('meta', {}).get('page', p)
-            self_link = data.get('links', {}).get('self', '')
 
             processed_title = extract_title(title_unprocessed)
             processed_creators = process_creators(creators)
@@ -151,46 +126,44 @@ def getNERCDataDOIs():
             except:
                 pass
 
-
             record_dict = {
                 "data_publisher": processed_publisher,
                 "data_doi": doi,
                 "data_title": processed_title,
-                # "data_dates": dates, 
                 "data_publication_year": publicationYear,
                 "data_authors": processed_creators,
-                # "data_registered": registered,
-                "data_page_number": page_number,
-                "data_self_link": self_link
+                "data_citation_count": int(attributes.get('citationCount') or 0),
+                "data_related_identifiers": [
+                    [rel.get('relationType'), rel.get('relatedIdentifier')]
+                    for rel in attributes.get('relatedIdentifiers') or []
+                    if isinstance(rel, dict) and rel.get('relatedIdentifier')
+                ],
+                "data_page_number": p,
+                "data_self_link": url,
             }
             dataCiteInfo.append(record_dict)
-        # Prepare the next_url for the upcoming page
-        next_url = data.get('links', {}).get('next')
-        if not next_url:
+        print(f"Page {p}: {len(dataCiteInfo)} of {total} DOIs")
+
+        url = data.get('links', {}).get('next')
+        params = None
+        if not url or not records:
             print("Reached final page.")
             break
 
-        # if p % 10 == 0: # if p is a multiple of 10 wait for a bit longer
-        #     time.sleep(30)
-
-    # # put the collected information into a pandas dataframe    
-    # column_names = ["publisher", "datasetDOI_attribute", "title_unprocessed", "dates", "publication_yr", "creators", "page_number", "Page endpoint"]
-    # dataCite_df = pd.DataFrame(dataCiteInfo, columns = column_names)
-
-
+    print(f"{len(dataCiteInfo)} unique DOIs ({duplicates} repeated records dropped); DataCite reports {total}")
+    if total is not None and len(dataCiteInfo) != total:
+        message = f"{len(dataCiteInfo)} unique DOIs retrieved but DataCite reports {total}; not replacing the inventory."
+        print(f"::error::{message}")
+        raise InventoryIncomplete(message)
 
     # Write the collected data to a JSON file
     output_file = Path("Results/intermediate_data/nerc_datacite_dois.json")
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
+    with open(output_file, 'w') as f:
+        json.dump(dataCiteInfo, f, indent=4)
+    print(f"Data written to {output_file}")
 
-    try:
-        with open(output_file, 'w') as f:
-            json.dump(dataCiteInfo, f, indent=4)
-        print(f"Data written to {output_file}")
-    except IOError as e:
-        print(f"Error writing to file: {e}")
-    
     print('Done!')
-    
+
     return dataCiteInfo

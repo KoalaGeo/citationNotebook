@@ -1,0 +1,160 @@
+name: Full run (results as artifacts only)
+
+# Runs every stage notebook on the branch you choose, on this repository or a
+# fork, and keeps the results as a run artifact. It never commits, so it is safe
+# on a feature branch. Start it from the Actions tab: "Full run (results as
+# artifacts only)", Run workflow, then pick the branch. (GitHub only shows the
+# button for workflows on the default branch; the run uses this file as it is on
+# the branch you pick.)
+#
+# The stages run as separate jobs, each with GitHub's 6-hour limit, and pass
+# their files to the next as artifacts, as weekly_citations.yml does (which then
+# commits them). DataCite, Scholexplorer, Overton and Crossref run at the same time. A
+# source stage that fails, or refuses its results, leaves the committed results in
+# use for the merge, as on a weekly run.
+#
+# The artifact "full-run-<branch>-<run id>" holds Results/v3, the stages' results
+# in Results/intermediate_data and the executed notebooks.
+#
+# Needs the secret OVERTON_API_KEY (Overton fails without it) and, optionally, the
+# variable CITATIONS_MAILTO.
+
+on:
+  workflow_dispatch:
+    inputs:
+      accept_drop:
+        description: "Accept a drop of more than 20% in a source's links"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-run-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -q tests
+      - name: Run nerc_dataset_DOIs.ipynb
+        run: papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb --log-output --log-level INFO
+      - name: Keep the stage's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-inventory-${{ github.run_id }}
+          path: |
+            Results/intermediate_data/nerc_datacite_dois.json
+            executed_notebooks/nerc_dataset_DOIs_executed.ipynb
+          retention-days: 7
+
+  sources:
+    needs: inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: dataCite
+            notebook: nerc_dataset_citations_dataCite
+            results: latest_results_dataCite
+          - stage: scholex
+            notebook: nerc_dataset_citations_scholix
+            results: latest_results_scholex
+          - stage: overton
+            notebook: nerc_dataset_citations_overton
+            results: latest_results_overton
+          - stage: crossref
+            notebook: nerc_dataset_citations_crossref
+            results: latest_results_crossref
+    env:
+      OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
+      # Only the source stages check for a drop in links; set here, not for the
+      # whole workflow, so the tests in the inventory job aren't affected.
+      CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Use this run's inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: stage-inventory-${{ github.run_id }}
+      - name: Run ${{ matrix.notebook }}.ipynb
+        run: papermill ${{ matrix.notebook }}.ipynb executed_notebooks/${{ matrix.notebook }}_executed.ipynb --log-output --log-level INFO
+      - name: Keep the stage's results
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-${{ matrix.stage }}-${{ github.run_id }}
+          path: |
+            Results/intermediate_data/${{ matrix.results }}.csv
+            Results/intermediate_data/${{ matrix.results }}.pkl
+            executed_notebooks/${{ matrix.notebook }}_executed.ipynb
+          retention-days: 7
+      - name: Keep the executed notebook of a failed stage
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-${{ matrix.stage }}-${{ github.run_id }}
+          path: executed_notebooks/${{ matrix.notebook }}_executed.ipynb
+          retention-days: 7
+
+  merge:
+    needs: [inventory, sources]
+    # Runs even when a source failed: the merge then uses that source's committed results.
+    if: always() && needs.inventory.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      # A test run always publishes, so there are results to compare: a drop of
+      # more than 20% in the citations is accepted, with a warning.
+      CITATIONS_ACCEPT_DROP: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Use this run's stage results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: stage-*-${{ github.run_id }}
+          merge-multiple: true
+      - name: Run nerc_dataset_citations_merge_results.ipynb
+        run: |
+          echo "Stage results from this run:"; ls -l Results/intermediate_data
+          papermill nerc_dataset_citations_merge_results.ipynb executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb --log-output --log-level INFO
+      - name: Name the artifact
+        if: always()
+        id: name
+        run: echo "artifact=full-run-${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            Results/v3
+            Results/intermediate_data
+            executed_notebooks
+          retention-days: 30

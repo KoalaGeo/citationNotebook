@@ -63,22 +63,20 @@ def getDataCiteCitations_relationTypes(relation_type_id_list):
             r = requests.get(url,headers, timeout=30)
             print('Status: ', r.status_code)
 
-            # determine status code, 
-            if r.status_code == 200:
-                pass
-            elif r.status_code == 503: # if 503 error the server is overloaded, wait a bit then try again
+            # determine status code
+            if r.status_code == 503: # if 503 error the server is overloaded, wait a bit then try again
                 print('Waiting 2 mins for server to recover...?')
                 time.sleep(120)
                 r = requests.get(url, headers, timeout=30)
                 print('Second attempt: ', r.status_code)
-                if r.status_code == 503:
-                    print("Server not recovered, try again later")
-                    break
-                else:
-                    pass
-            else:
-                print("Something else has gone wrong while trying to contact the server!")
-                break
+            if r.status_code != 200:
+                # Stopping here used to keep the pages fetched so far, so a failed
+                # page silently shortened the results. Fail the stage instead; the
+                # Action then commits nothing and the previous results are kept.
+                message = (f"DataCite events, {relation_type_id}, page {p}: HTTP {r.status_code}; "
+                           "not writing results.")
+                print(f"::error::{message}")
+                raise RuntimeError(message)
 
             print('Page: ', p)
 
