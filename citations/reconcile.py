@@ -3,8 +3,9 @@
 Every link DataCite counts is harvested (sources.datacite), so a dataset whose
 harvested DataCite links fall short of its ``citationCount`` points at a failed
 or incomplete harvest. Differences in what is *counted* are explained by the
-links' class and status (for example DataCite counts dataset-to-dataset links,
-which v4 publishes as related datasets).
+links' class and status (for example DataCite counts a dataset that another
+dataset is "similar to" or "a version of" in some cases, which v4 publishes as
+related; citations between NERC datasets are counted by both).
 """
 
 from __future__ import annotations
@@ -62,8 +63,9 @@ def reconcile(con) -> tuple[list[dict], dict]:
             "datacite_links_counted": sum(r["counted"] for r in dc_rows),
             "datacite_links_dataset_link": sum(r["relation_class"] == "dataset-link" for r in dc_rows),
             "datacite_links_excluded": sum(r["status"] == "excluded" for r in dc_rows),
-            "datacite_links_other_class": sum(r["status"] == "included" and not r["counted"]
-                                              and r["relation_class"] != "dataset-link" for r in dc_rows),
+            # counted + excluded + other_class make up the DataCite links found here;
+            # dataset_link says how many of them are from another NERC dataset.
+            "datacite_links_other_class": sum(r["status"] == "included" and not r["counted"] for r in dc_rows),
             "pipeline_counted": counted,
             "pipeline_counted_not_in_datacite": sum(r["counted"] and r["citing_id"] not in dc_ids for r in mine),
             "pipeline_all_links": len(mine),

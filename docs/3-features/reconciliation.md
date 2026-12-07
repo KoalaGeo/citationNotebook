@@ -1,7 +1,7 @@
 ---
 title: Reconciliation
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Reconciliation
@@ -12,7 +12,7 @@ updated: 2026-11-26
 
 The DataCite source harvests the exact list behind every cited dataset's `citationCount` (`relationships.citations`). So a dataset whose harvested DataCite links fall short of its count points at a harvest that failed or was cut short, not at a difference of opinion.
 
-Differences in what is *counted* are expected and explained by each link's class and status. For example DataCite counts links between datasets, which v4 publishes as `dataset-link` rather than counting them.
+Differences in what is *counted* are expected and explained by each link's class and status. Citations between NERC datasets are counted by both: v4 labels them `dataset-link`, and counts those that are citations or supplements, as DataCite does.
 
 ## What it gives
 
@@ -23,7 +23,8 @@ For every dataset that DataCite counts as cited, or that has a counted link here
 | `datacite_citation_count` | DataCite's `citationCount` |
 | `datacite_links_harvested` | DataCite's citing works that were harvested |
 | `missing_vs_datacite` | how many short of the count |
-| `datacite_links_counted`, `_dataset_link`, `_excluded`, `_other_class` | how DataCite's links were classified here |
+| `datacite_links_counted`, `_excluded`, `_other_class` | how DataCite's links were classified here: counted, excluded, or included but not counted (any class); together, the DataCite links found here |
+| `datacite_links_dataset_link` | of those, the links from another NERC dataset, counted or not |
 | `pipeline_counted` | counted links from every source |
 | `pipeline_counted_not_in_datacite` | counted links DataCite doesn't have |
 | `pipeline_all_links` | every link, counted or not |

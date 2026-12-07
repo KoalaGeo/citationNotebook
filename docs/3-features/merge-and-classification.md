@@ -1,7 +1,7 @@
 ---
 title: Merge and classification
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Merge and classification
@@ -13,9 +13,9 @@ updated: 2026-11-26
 1. Reads the raw links of each source's **good run** only. Raw links for DOIs no longer in the inventory are dropped and counted (`orphaned_raw_links`).
 2. Groups them by `(data_doi, citing_id)`. Identifiers were normalised at harvest, so the same work from two sources is one group.
 3. Picks the group's relation: the one with the highest-priority class (citation, supplement, documentation, other, version-or-part, similarity), alphabetically on a tie.
-4. A link of a "use" class (citation, supplement, documentation, other) to another NERC dataset becomes `dataset-link`.
+4. A link of a "use" class (citation, supplement, documentation, other) to another NERC dataset becomes `dataset-link`, which says who the citing work is.
 5. Applies the exclusion rules, using the citing work's metadata and the dataset's year.
-6. Sets `counted` for included citations and supplements.
+6. Sets `counted` for included links whose relation is a citation or a supplement, a `dataset-link` included, as DataCite's `citationCount` counts them.
 7. Lists every source that found the link in `sources`, and each one's raw relations in `source_relations`.
 8. Takes `first_seen` from `link_history`, or today for a new link; sets `last_seen` to today.
 9. Replaces the `links` table and updates `link_history` in one transaction.

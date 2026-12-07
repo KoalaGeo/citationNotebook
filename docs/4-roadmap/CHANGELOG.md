@@ -1,7 +1,7 @@
 ---
 title: Changelog
 status: current
-updated: 2026-11-26
+updated: 2026-12-07
 ---
 
 # Changelog
@@ -15,7 +15,9 @@ updated: 2026-11-26
 - `AGENTS.md`: a guide for anyone (person or tool) changing the code.
 - `.github/workflows/full_run.yml`: run the whole pipeline on any branch or fork, by hand, with the results kept as a run artifact and never committed.
 
-No change in behaviour.
+**Counting change: citations between NERC datasets are counted.** A NERC dataset that cites or supplements another now counts like any other citing work, as it does in DataCite's `citationCount`; such links were published as related (`dataset-link`) and never counted. They keep the `dataset-link` class, so catalogues can tell them apart, and `counted` is true when their relation is a citation or a supplement. In `reconciliation.csv`, `datacite_links_other_class` now counts every included link that isn't counted, a `dataset-link` included. On the 6 December run this adds 1,918 counted links (1,900 of them between Polar Data Centre datasets) and 216 cited datasets, to `Results/v4` and `Results/v3` alike. See [Counting rules](../2-specification/counting-rules.md).
+
+No other change in behaviour.
 
 ## 12 November 2026: v3 files keep the v3 pipeline's types
 
@@ -51,7 +53,7 @@ v3 was five notebooks run by five scheduled workflows, with pickles committed be
 | v3 problem | v4 |
 | --- | --- |
 | The DataCite stage asked only for `is-cited-by`, `is-referenced-by` and `is-supplement-to` with the dataset as subject. It never saw citations from journal reference lists, which Crossref deposits as `references` events with the article as subject. These were 99% of the DataCite links missing from v3. | Harvests the exact list behind DataCite's `citationCount` for every cited dataset, labelled from its events. It also reads incoming relations from the datasets' own `relatedIdentifiers`. |
-| Scholexplorer similarity recommendations (`HasAmongTopNSimilarDocuments`) were counted as citations: 44% of v3 rows. | Every link has a `relation_class`. Similarity and dataset-to-dataset links are published as related links and never counted. |
+| Scholexplorer similarity recommendations (`HasAmongTopNSimilarDocuments`) were counted as citations: 44% of v3 rows. | Every link has a `relation_class`. Similarity links are published as related links and never counted. Citations between NERC datasets are labelled `dataset-link`, and counted (from December 2026), as DataCite counts them. |
 | Overton read only the first dataset each policy document cites. Its API key was in the code. | Every highlight is used. The key comes from the `OVERTON_API_KEY` secret (**rotate the old key**: it is in the git history). |
 | The inventory used page-number paging with no completeness check: 12 DOIs were missing and 10 were duplicated. | Cursor paging, de-duplication, and the run fails if the count differs from DataCite's total. |
 | Links were deleted by filters, and before Sept 2026 some were dropped without a record. Publication dates were the DOI registration date, written as D/M/YYYY. The pre-dates rule used a one-year cut. | Exclusions are kept with a `status` and `exclusion_reason`. Dates are the `issued` date in ISO 8601, with their precision. The pre-dates rule needs a gap of **two years or more**. |

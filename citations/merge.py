@@ -87,7 +87,9 @@ def run_merge(con, settings, today: str | None = None) -> str:
     citing_id)``. For each pair the highest-priority relation wins
     (`citations.relations.PRIORITY`); a link to another NERC dataset is
     classed ``dataset-link``; the exclusion rules are applied; and ``counted``
-    is set for included ``citation`` and ``supplement`` links. ``first_seen``
+    is set for included links whose relation is a citation or a supplement,
+    whoever the citing work is, a NERC dataset included, as DataCite's
+    ``citationCount`` counts them. ``first_seen``
     comes from ``link_history``. The ``links`` table is replaced in one
     transaction.
 
@@ -136,6 +138,9 @@ def run_merge(con, settings, today: str | None = None) -> str:
             klass = relation_class(relation)
             if klass is None:
                 continue
+            # The relation's own class decides whether the link counts; dataset-link
+            # only says the citing work is another NERC dataset.
+            counts = klass in COUNTED_CLASSES
             if klass in USE_CLASSES and is_nerc_dataset(citing_id):
                 klass = "dataset-link"
             sources, source_relations = set(), defaultdict(set)
@@ -157,7 +162,7 @@ def run_merge(con, settings, today: str | None = None) -> str:
                 "citing_id_type": rows[0]["citing_id_type"],
                 "relation_type": relation,
                 "relation_class": klass,
-                "counted": int(status == "included" and klass in COUNTED_CLASSES),
+                "counted": int(status == "included" and counts),
                 "status": status,
                 "exclusion_reason": reason,
                 "sources": json.dumps(sorted(sources)),
