@@ -41,8 +41,8 @@ As in `python -m citations all`, a failed inventory or harvest doesn't stop the 
 
 A **link** is one dataset and one citing work, with every source that reported it. Each link gets a relation class:
 
-- **Counted:** `citation` and `supplement` links.
-- **Published but not counted:** `documentation`, `other`, `dataset-link` (the citing work is itself a NERC dataset), `version-or-part` and `similarity` (Scholexplorer's recommendations). These are related links.
+- **Counted:** `citation` and `supplement` links, by any work. A NERC dataset that cites or supplements another counts too, as in DataCite's `citationCount`; its class is `dataset-link`, so it can be told apart.
+- **Published but not counted:** `documentation`, `other`, `version-or-part` and `similarity` (Scholexplorer's recommendations), and a `dataset-link` that only documents or relates to a dataset. These are related links.
 
 A link is **excluded**, but still published with its reason, when:
 - it is a self-link;

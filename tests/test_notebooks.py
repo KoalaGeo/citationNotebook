@@ -98,7 +98,7 @@ def test_the_notebooks_publish_what_citations_all_publishes(tmp_path):
     for name in cli_files:
         assert notebook_files[name] == cli_files[name], name
     assert notebook_manifest == cli_manifest
-    assert cli_manifest["counts"]["counted_links"] == 5
+    assert cli_manifest["counts"]["counted_links"] == 6   # dataset C citing dataset A counts, as in DataCite
 
 
 def test_a_failed_harvest_fails_its_notebook(tmp_path, monkeypatch):

@@ -50,7 +50,9 @@ RECORDS = [
         ("References", "DOI", "10.9999/outgoing"),          # the dataset cites it: not a link to the dataset
         ("IsDescribedBy", "URL", "https://example.org/docs/a.zip"),
     ]),
-    record(B, PDC, 2021),
+    record(B, PDC, 2021, related=[
+        ("IsDocumentedBy", "DOI", A),                         # documented by another NERC dataset: related, not counted
+    ]),
     record(C, PDC, 2019),
 ]
 
@@ -334,8 +336,11 @@ def test_full_run(con, settings):
     x = links[(A, "10.1234/article-x")]
     assert x["relation_class"] == "citation" and x["counted"] == "true"
     assert json.loads(x["sources"]) == ["datacite:crossref", "scholexplorer"]   # one link, both sources
-    # DataCite says C references A, Scholexplorer says they are similar: citation wins, then it is a dataset link.
-    assert links[(A, C)]["relation_class"] == "dataset-link" and links[(A, C)]["counted"] == "false"
+    # DataCite says C references A, Scholexplorer says they are similar: citation wins, then it is a dataset link,
+    # and counted, as DataCite's citationCount counts it.
+    assert links[(A, C)]["relation_class"] == "dataset-link" and links[(A, C)]["counted"] == "true"
+    # Another NERC dataset documenting a dataset is a dataset link too, but not a citation: not counted.
+    assert links[(B, A)]["relation_class"] == "dataset-link" and links[(B, A)]["counted"] == "false"
     assert links[(A, "10.1234/meta-paper")]["sources"] == '["datacite:metadata"]'
     assert links[(A, "https://example.org/docs/a.zip")]["relation_class"] == "documentation"
     assert links[(A, "10.1234/article-z")]["relation_class"] == "supplement"
@@ -347,8 +352,8 @@ def test_full_run(con, settings):
 
     datasets = {r["doi"]: r for r in read_csv(settings.v4_dir / "datasets.csv")}
     assert len(datasets) == 3                       # the repeated record of B is dropped
-    assert datasets[A]["data_centre"] == "NGDC" and datasets[A]["counted_citations"] == "4"
-    assert datasets[A]["first_cited"] == "2020"
+    assert datasets[A]["data_centre"] == "NGDC" and datasets[A]["counted_citations"] == "5"   # dataset C's citation included
+    assert datasets[A]["first_cited"] == "2019"   # dataset C, published in 2019, cites it
     assert datasets[B]["excluded_links"] == "1"
 
     works = {r["citing_id"]: r for r in read_csv(settings.v4_dir / "works.csv")}
@@ -366,7 +371,7 @@ def test_full_run(con, settings):
     assert all("Info not given" not in json.dumps(w) for w in works.values())
 
     manifest = json.loads((settings.v4_dir / "manifest.json").read_text())
-    assert manifest["counts"]["counted_links"] == 5
+    assert manifest["counts"]["counted_links"] == 6
     assert manifest["reconciliation"]["incomplete_datasets"] == 0
     assert manifest["guards"]["problems"] == []
     # Readers fetch the files one by one; the hashes let them check they got one consistent set.
@@ -379,11 +384,11 @@ def test_full_run(con, settings):
 
     # v3 compatibility: the same 18 columns, counted links only, JSON grouped by data centre.
     v3 = read_csv(settings.v3_dir / "latest_results.csv", encoding="utf-8-sig")
-    assert list(v3[0].keys()) == V3_COLUMNS and len(v3) == 5
+    assert list(v3[0].keys()) == V3_COLUMNS and len(v3) == 6
     assert {r["data_publisher"] for r in v3} == {"National Geoscience Data Centre (NGDC)", "Polar Data Centre (PDC)"}
     assert all(r["date_added"] == "2026-10-11" for r in v3)
     grouped = json.loads((settings.v3_dir / "latest_results.json").read_text())
-    assert sum(len(v) for v in grouped.values()) == 5
+    assert sum(len(v) for v in grouped.values()) == 6
     filtered = read_csv(settings.v3_dir / "filtered_out_df.csv")
     assert [r["pub_doi"] for r in filtered] == ["10.1234/old-paper"]          # the excluded link
 
