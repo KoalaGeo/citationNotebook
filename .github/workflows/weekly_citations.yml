@@ -16,8 +16,9 @@ name: Weekly citations
 # Choose which source stages to run (the inventory and the merge always run), and
 # tick accept_drop when a drop of more than 20% is real: in a source's links, or
 # in the citations Results/v3 publishes. The first run after a change to what is
-# counted needs it (the first run of this version publishes about a third fewer
-# citations than before: similarity links and duplicates are no longer counted). It
+# counted may need it (the first run of this version publishes about a fifth fewer
+# citations than before: similarity links, versions and duplicates are no longer
+# counted). It
 # commits only on the default branch; on any other branch the results are kept as
 # a run artifact (and full_run.yml is the one meant for branches and forks).
 #

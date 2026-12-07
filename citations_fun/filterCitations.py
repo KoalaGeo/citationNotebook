@@ -27,9 +27,10 @@ def filterCitations(nerc_citations_df):
     filtered_out_parts = []
 
     # Not a citation: similarity recommendations, versions and parts,
-    # documentation, links between two NERC datasets, and relations where the
-    # dataset is the one citing or derived. Only citations and supplements of the
-    # dataset are counted (see citations_fun/relationClasses.py); every link was.
+    # documentation, and relations where the dataset is the one citing or
+    # derived. Only citations and supplements of the dataset are counted, by any
+    # work, another NERC dataset included (see citations_fun/relationClasses.py);
+    # every link was.
     not_citation = ~is_counted(df)
     filtered_out_parts.append(df[not_citation])
     df = df[~not_citation]

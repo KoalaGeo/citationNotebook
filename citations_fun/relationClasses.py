@@ -4,8 +4,9 @@ The merge used to count every link as a citation. Most Scholexplorer links
 are not: ``HasAmongTopNSimilarDocuments`` is a similarity recommendation
 (5,941 of the 14,500 rows of Results/v3 in November 2026), and others say one
 dataset is a version or part of another, or that the dataset was derived
-from the other work. Only citations and supplements are counted now; the
-rest go to filtered_out_df.csv.
+from the other work. Only citations and supplements are counted now, by any
+work, another NERC dataset included, as DataCite's citationCount counts them;
+the rest go to filtered_out_df.csv.
 
 Relations are named in the DataCite vocabulary from the dataset's side:
 "IsCitedBy" means the other work cites the dataset. Each source states them
@@ -84,7 +85,8 @@ CLASS_OF = {
 }
 COUNTED_CLASSES = {"citation", "supplement"}
 # Classes that say the other work used the dataset. When that work is itself a
-# NERC dataset, the link is between two datasets, not a citation.
+# NERC dataset, the link is labelled a dataset-link; a citation or supplement
+# between two NERC datasets is still counted, as DataCite counts it.
 USE_CLASSES = {"citation", "supplement", "documentation", "other"}
 NERC_PREFIX = "10.5285/"
 
@@ -145,14 +147,17 @@ def relation_class(relation_type, source_id, pub_doi):
 
 
 def is_counted(df):
-    """Which rows are citations: included citations and supplements.
+    """Which rows are citations: citations and supplements of the dataset.
+
+    A NERC dataset that cites or supplements another counts like any other
+    work, as it does in DataCite's citationCount (links between NERC datasets
+    used to be left out). The relation decides, not who the citing work is.
 
     Args:
-        df: Merged citations with ``relation_type``, ``source_id`` and
-            ``pub_doi`` columns.
+        df: Merged citations with ``relation_type`` and ``source_id`` columns.
 
     Returns:
         A boolean Series, True for a citation or supplement of the dataset.
     """
-    classes = [relation_class(r, s, p) for r, s, p in zip(df["relation_type"], df["source_id"], df["pub_doi"])]
+    classes = [CLASS_OF.get(dataset_relation(r, s)) for r, s in zip(df["relation_type"], df["source_id"])]
     return pd.Series([c in COUNTED_CLASSES for c in classes], index=df.index)
