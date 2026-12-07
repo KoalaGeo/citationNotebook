@@ -1,29 +1,23 @@
 name: Weekly citations
 
-# Every Sunday: the tests, then the inventory of NERC dataset DOIs, then the
-# DataCite, Scholexplorer, Overton and Crossref stages at the same time, then the merge,
-# which writes Results/v3. Each stage is a separate job, with GitHub's 6-hour
-# limit, and passes its files on as artifacts, as full_run.yml does. The last job
-# commits what every stage that succeeded produced, in one commit. This replaces
-# the five Actions that ran one notebook each at fixed times.
+# Every Sunday: the stage notebooks, with papermill, against one SQLite store
+# (stages.yml: the tests, then the inventory and the four harvests, then citing
+# works, the merge and publishing), and one commit of Results/v4, Results/v3 and
+# the executed notebooks when publishing succeeds. The store is kept in the
+# Actions cache from week to week; if the cache has been evicted, the run builds
+# a new store, which takes longer.
 #
-# A stage that fails, or refuses its results (citations_fun/checkResults.py),
-# commits nothing, and the stages after it use the results already committed:
-# the sources use the committed inventory, and the merge the committed results of
-# that source. Failing tests stop the run before anything is fetched.
+# A run that fails, or whose publishing a guard blocked, opens or updates an
+# issue labelled citations-pipeline. The previous results stay as they were.
 #
-# Run it by hand from the Actions tab: "Weekly citations", then Run workflow.
-# Choose which source stages to run (the inventory and the merge always run), and
-# tick accept_drop when a drop of more than 20% is real: in a source's links, or
-# in the citations Results/v3 publishes. The first run after a change to what is
-# counted may need it (the first run of this version publishes about a fifth fewer
-# citations than before: similarity links, versions and duplicates are no longer
-# counted). It
-# commits only on the default branch; on any other branch the results are kept as
-# a run artifact (and full_run.yml is the one meant for branches and forks).
+# Run it by hand from the Actions tab ("Weekly citations", Run workflow): choose
+# the sources to harvest, accept a real drop in named sources' links, publish
+# despite a guard (force, recorded in manifest.json), or start the harvests
+# afresh. It commits only on the default branch; full_run.yml is the one for
+# branches and forks.
 #
-# Needs the secret OVERTON_API_KEY (the Overton stage fails without it) and,
-# optionally, the variable CITATIONS_MAILTO, a contact email for higher rate limits.
+# Needs the secret OVERTON_API_KEY (Overton is skipped without it) and, optionally,
+# the variable CITATIONS_MAILTO, a contact email that earns higher rate limits.
 
 on:
   schedule:
@@ -31,232 +25,59 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: "Source stages to run, space separated: dataCite scholex overton crossref"
+        description: "Sources to harvest, space separated: datacite scholexplorer overton crossref"
         type: string
-        default: "dataCite scholex overton crossref"
+        default: "datacite scholexplorer overton crossref"
       accept_drop:
-        description: "Accept a drop of more than 20% in a source's links or in the published citations (needed on the first run after a change to what is counted)"
+        description: "Sources whose drop of more than 20% in links is real, space separated"
+        type: string
+        default: ""
+      force:
+        description: "Publish even if a guard fails (recorded in manifest.json)"
+        type: boolean
+        default: false
+      no_resume:
+        description: "Start the harvests afresh instead of resuming unfinished ones"
         type: boolean
         default: false
 
 permissions:
-  contents: read
+  contents: write
+  issues: write
 
 concurrency:
-  group: weekly-citations-${{ github.ref }}
+  group: citations-store
   cancel-in-progress: false
 
-env:
-  PYTHONUNBUFFERED: "1"
-  CITATIONS_MAILTO: ${{ vars.CITATIONS_MAILTO }}
-
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt pytest
-      - run: pytest -q tests
-      - name: Check the sources input
-        env:
-          SOURCES: ${{ inputs.sources }}
-        run: |
-          for stage in $SOURCES; do
-            case "$stage" in dataCite|scholex|overton|crossref) ;; *) echo "::error::Unknown source stage: $stage"; exit 1;; esac
-          done
+  stages:
+    uses: ./.github/workflows/stages.yml
+    secrets: inherit
+    with:
+      cache_prefix: citations-db
+      sources: ${{ inputs.sources || 'datacite scholexplorer overton crossref' }}
+      accept_drop: ${{ inputs.accept_drop || '' }}
+      force: ${{ inputs.force == true }}
+      resume: ${{ inputs.no_resume != true }}
+      commit: true
 
-  inventory:
-    needs: tests
+  report:
+    needs: stages
+    if: failure() && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Run nerc_dataset_DOIs.ipynb
-        run: papermill nerc_dataset_DOIs.ipynb executed_notebooks/nerc_dataset_DOIs_executed.ipynb --log-output --log-level INFO
-      - name: Keep the stage's results
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-inventory-${{ github.run_id }}
-          path: |
-            Results/intermediate_data/nerc_datacite_dois.json
-            executed_notebooks/nerc_dataset_DOIs_executed.ipynb
-          retention-days: 7
-      - name: Keep the executed notebook of a failed stage
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-inventory-${{ github.run_id }}
-          path: executed_notebooks/nerc_dataset_DOIs_executed.ipynb
-          retention-days: 30
-
-  sources:
-    needs: [tests, inventory]
-    # Runs when the inventory failed too, on the committed inventory.
-    if: always() && needs.tests.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - stage: dataCite
-            notebook: nerc_dataset_citations_dataCite
-            results: latest_results_dataCite
-          - stage: scholex
-            notebook: nerc_dataset_citations_scholix
-            results: latest_results_scholex
-          - stage: overton
-            notebook: nerc_dataset_citations_overton
-            results: latest_results_overton
-          - stage: crossref
-            notebook: nerc_dataset_citations_crossref
-            results: latest_results_crossref
-    env:
-      OVERTON_API_KEY: ${{ secrets.OVERTON_API_KEY }}
-      # Only the source stages check for a drop in links; set here, not for the
-      # whole workflow, so the tests aren't affected.
-      CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
-    steps:
-      - name: Is ${{ matrix.stage }} to run?
-        id: pick
+      - name: Open or update the citations-pipeline issue
         env:
-          SOURCES: ${{ inputs.sources || 'dataCite scholex overton crossref' }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [[ " $SOURCES " == *" ${{ matrix.stage }} "* ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+          gh label create citations-pipeline --color B60205 --description "Weekly citations run" --force
+          body=$(printf 'The weekly citations run failed, or publishing was blocked by a guard. The previous results were kept.\n\nRun: %s (the publish job'"'"'s summary has each stage'"'"'s status)\n' "$RUN_URL")
+          open=$(gh issue list --label citations-pipeline --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
           else
-            echo "Not selected in this run: the merge uses the committed results."
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            gh issue create --label citations-pipeline --title "Weekly citations run failed" --body "$body"
           fi
-      - if: steps.pick.outputs.run == 'true'
-        uses: actions/checkout@v4
-      - if: steps.pick.outputs.run == 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - if: steps.pick.outputs.run == 'true'
-        run: pip install -r requirements.txt
-      - name: Use this run's inventory
-        if: steps.pick.outputs.run == 'true' && needs.inventory.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: stage-inventory-${{ github.run_id }}
-      - name: Run ${{ matrix.notebook }}.ipynb
-        if: steps.pick.outputs.run == 'true'
-        run: papermill ${{ matrix.notebook }}.ipynb executed_notebooks/${{ matrix.notebook }}_executed.ipynb --log-output --log-level INFO
-      - name: Keep the stage's results
-        if: success() && steps.pick.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-${{ matrix.stage }}-${{ github.run_id }}
-          path: |
-            Results/intermediate_data/${{ matrix.results }}.csv
-            Results/intermediate_data/${{ matrix.results }}.pkl
-            executed_notebooks/${{ matrix.notebook }}_executed.ipynb
-          retention-days: 7
-      - name: Keep the executed notebook of a failed stage
-        if: failure() && steps.pick.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-${{ matrix.stage }}-${{ github.run_id }}
-          path: executed_notebooks/${{ matrix.notebook }}_executed.ipynb
-          retention-days: 30
-
-  merge:
-    needs: [tests, inventory, sources]
-    # Runs when a source failed too: the merge then uses that source's committed results.
-    if: always() && needs.tests.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 340
-    env:
-      # The merge refuses results with more than 20% fewer citations than last
-      # week's, unless accepted (the first run after a change to what is counted).
-      CITATIONS_ACCEPT_DROP: ${{ inputs.accept_drop }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Use this run's source results
-        uses: actions/download-artifact@v4
-        continue-on-error: true   # no source succeeded: the merge uses the committed results
-        with:
-          pattern: stage-*-${{ github.run_id }}
-          merge-multiple: true
-      - name: Run nerc_dataset_citations_merge_results.ipynb
-        run: |
-          echo "Source results in use:"; ls -l Results/intermediate_data
-          papermill nerc_dataset_citations_merge_results.ipynb executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb --log-output --log-level INFO
-      - name: Keep the stage's results
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage-merge-${{ github.run_id }}
-          path: |
-            Results/v3/latest_results.csv
-            Results/v3/latest_results.json
-            Results/v3/filtered_out_df.csv
-            executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb
-          retention-days: 7
-      - name: Keep the executed notebook of a failed stage
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-merge-${{ github.run_id }}
-          path: executed_notebooks/nerc_dataset_citations_merge_results_executed.ipynb
-          retention-days: 30
-
-  commit:
-    needs: [tests, inventory, sources, merge]
-    if: always() && needs.tests.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Collect what the stages produced
-        uses: actions/download-artifact@v4
-        continue-on-error: true   # nothing succeeded: nothing to commit
-        with:
-          pattern: stage-*-${{ github.run_id }}
-          merge-multiple: true
-      - name: Commit and push
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          git add Results/intermediate_data Results/v3 executed_notebooks
-          if git diff --cached --quiet; then
-            echo "Nothing new to commit."
-            exit 0
-          fi
-          git diff --cached --stat
-          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            echo "::notice::Not the default branch: nothing committed. The results are in this run's stage-* artifacts."
-            exit 0
-          fi
-          git config user.name "GitHub Actions"
-          git config user.email "actions@github.com"
-          updated=$(git diff --cached --name-only -- Results | xargs -n1 basename | sed 's/\.[^.]*$//' | sort -u | paste -sd ',' | sed 's/,/, /g')
-          git commit -q -m "Weekly citations: updates $updated"
-          for attempt in 1 2 3 4; do
-            if git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME"; then exit 0; fi
-            git rebase --abort 2>/dev/null || true
-            sleep $((attempt * 15))
-          done
-          echo "::error::Could not push the results."
-          exit 1

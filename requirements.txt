@@ -1,7 +1,4 @@
-# Dependencies for running the notebooks locally (the Actions install the same set)
+# What the Actions install: the citations package (with pytest) and papermill to run the notebooks.
+-e .[test]
 papermill
-ipython
 ipykernel
-pandas==2.3.3
-requests
-numpy
