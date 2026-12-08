@@ -67,7 +67,7 @@ def published(results):
     files = {}
     for path in sorted(results.rglob("*")):
         if path.is_file():
-            files[str(path.relative_to(results))] = path.read_bytes()
+            files[path.relative_to(results).as_posix()] = path.read_bytes()
     manifest = json.loads(files.pop("v4/manifest.json"))
     for info in manifest["sources"].values():
         for field in RUN_FIELDS:
@@ -98,7 +98,7 @@ def test_the_notebooks_publish_what_citations_all_publishes(tmp_path):
     for name in cli_files:
         assert notebook_files[name] == cli_files[name], name
     assert notebook_manifest == cli_manifest
-    assert cli_manifest["counts"]["counted_links"] == 6   # dataset C citing dataset A counts, as in DataCite
+    assert cli_manifest["counts"]["counted_links"] == 7   # dataset C citing A counts; a preprint beside its article does not
 
 
 def test_a_failed_harvest_fails_its_notebook(tmp_path, monkeypatch):
