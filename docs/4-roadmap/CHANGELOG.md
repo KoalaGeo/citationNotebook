@@ -1,7 +1,7 @@
 ---
 title: Changelog
 status: current
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Changelog
@@ -14,6 +14,8 @@ updated: 2026-12-07
 - `docs/`: these pages. The README is now a short landing page that links to them.
 - `AGENTS.md`: a guide for anyone (person or tool) changing the code.
 - `.github/workflows/full_run.yml`: run the whole pipeline on any branch or fork, by hand, with the results kept as a run artifact and never committed.
+
+**Counting change: a preprint and its article count once.** When a dataset's counted links hold the same work twice (a preprint and the article it became, or a record without a DOI beside the work's DOI), only the best form is counted: the published DOI, then the preprint's DOI, then anything else. The other link is published as excluded, with the new `exclusion_reason` `same-work`. Two links are the same work when their titles match (20 characters or more) and their authors share a surname, or either lists none. On the 7 December run this excludes 661 links: counted links go from 12,417 to 11,756, in `Results/v4` and `Results/v3` alike; no dataset loses its last citation. See [Counting rules](../2-specification/counting-rules.md#one-citation-per-work).
 
 **Counting change: citations between NERC datasets are counted.** A NERC dataset that cites or supplements another now counts like any other citing work, as it does in DataCite's `citationCount`; such links were published as related (`dataset-link`) and never counted. They keep the `dataset-link` class, so catalogues can tell them apart, and `counted` is true when their relation is a citation or a supplement. In `reconciliation.csv`, `datacite_links_other_class` now counts every included link that isn't counted, a `dataset-link` included. On the 6 December run this adds 1,918 counted links (1,900 of them between Polar Data Centre datasets) and 216 cited datasets, to `Results/v4` and `Results/v3` alike. See [Counting rules](../2-specification/counting-rules.md).
 

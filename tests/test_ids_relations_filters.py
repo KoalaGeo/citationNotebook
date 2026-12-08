@@ -1,5 +1,7 @@
 """Tests for identifier normalisation, the relation vocabulary and the exclusion rules."""
 
+import json
+
 import pytest
 
 from citations import filters, ids, relations
@@ -153,3 +155,93 @@ def test_review_comments_on_egusphere_preprints_stay_excluded():
     assert reason(citing_id="10.5194/egusphere-2023-1156-rc1", work=work) == "comment"
     work = {"title": "Referee report", "work_type": "peer-review", "issued": "2023"}
     assert reason(citing_id="10.5194/egusphere-2023-1156-rc2", work=work) == "peer-review"
+
+
+# --- one citation per work ------------------------------------------------------
+
+TITLE = "Sea ice thickness in the Weddell Sea, 2019-2021"
+
+
+def link(citing_id, citing_id_type="doi", data_doi="10.5285/a", counted=1):
+    """A merged link, as `citations.filters.same_work` sees it.
+
+    Args:
+        citing_id: The citing work's identifier.
+        citing_id_type: Its identifier type.
+        data_doi: The dataset's DOI.
+        counted: 1 when the link would be counted.
+
+    Returns:
+        The link.
+    """
+    return {"data_doi": data_doi, "citing_id": citing_id, "citing_id_type": citing_id_type, "counted": counted}
+
+
+def work(title=TITLE, work_type="journal-article", authors=({"family": "Smith"},)):
+    """A citing work's metadata, as the works table holds it.
+
+    Args:
+        title: The work's title.
+        work_type: Its Crossref work type.
+        authors: Its authors, as ``{family}`` or ``{name}`` objects.
+
+    Returns:
+        The work, with ``authors`` as JSON.
+    """
+    return {"title": title, "work_type": work_type, "authors": json.dumps(list(authors))}
+
+
+def test_a_preprint_beside_its_article_is_the_same_work():
+    """The article counts; the preprint repeats it."""
+    links = [link("10.5194/essd-2025-67"), link("10.5194/essd-18-1243-2026")]
+    works = {"10.5194/essd-2025-67": work(work_type="posted-content"), "10.5194/essd-18-1243-2026": work()}
+    assert filters.same_work(links, works) == {0: "10.5194/essd-18-1243-2026"}
+
+
+def test_a_record_without_a_doi_beside_the_doi_is_the_same_work():
+    """An OpenAIRE record or a repository handle of a work the dataset counts under its DOI."""
+    openaire = "https://explore.openaire.eu/search/result?id=od_1::abc"
+    links = [link(openaire, "url"), link("hdl:10023/1", "handle"), link("10.1234/paper")]
+    works = {openaire: work(title=TITLE.upper() + "."), "hdl:10023/1": work(authors=[{"name": "Smith, Ann"}]),
+             "10.1234/paper": work()}
+    assert filters.same_work(links, works) == {0: "10.1234/paper", 1: "10.1234/paper"}
+
+
+def test_a_preprint_wins_over_a_record_without_a_doi():
+    """With no article, the preprint's DOI is the best form."""
+    links = [link("https://repo.example/1", "url"), link("10.31223/x5abc")]
+    works = {"https://repo.example/1": work(work_type="other"), "10.31223/x5abc": work(work_type="posted-content")}
+    assert filters.same_work(links, works) == {0: "10.31223/x5abc"}
+
+
+@pytest.mark.parametrize("second", [
+    dict(citing_id="10.1234/abstract"),                                                     # two published works
+    dict(citing_id="10.1101/other", work_type="posted-content", title=TITLE[:-1] + "2"),    # a different title
+    dict(citing_id="10.1101/jones", work_type="posted-content", authors=[{"family": "Jones"}]),   # no author shared
+    dict(citing_id="10.1101/short", work_type="posted-content", title="Sea ice"),           # too short to compare
+    dict(citing_id="10.1101/elsewhere", work_type="posted-content", data_doi="10.5285/b"),  # another dataset
+    dict(citing_id="10.1101/related", work_type="posted-content", counted=0),               # not counted
+])
+def test_works_that_are_not_merged(second):
+    """Different works can share a title; only counted links of the same dataset are compared."""
+    first = link("10.1234/paper")
+    other = link(second["citing_id"], data_doi=second.get("data_doi", "10.5285/a"), counted=second.get("counted", 1))
+    works = {"10.1234/paper": work(),
+             second["citing_id"]: work(title=second.get("title", TITLE),
+                                       work_type=second.get("work_type", "journal-article"),
+                                       authors=second.get("authors", [{"family": "Smith"}]))}
+    assert filters.same_work([first, other], works) == {}
+
+
+def test_a_work_with_no_authors_matches_on_its_title():
+    """Sources often give no authors for a repository record; the title is enough then."""
+    links = [link("https://repo.example/2", "url"), link("10.1234/paper")]
+    works = {"https://repo.example/2": work(work_type="other", authors=[]), "10.1234/paper": work()}
+    assert filters.same_work(links, works) == {0: "10.1234/paper"}
+
+
+def test_surnames():
+    """Family names, from ``family`` or from a name written either way, without accents."""
+    authors = [{"family": "Müller"}, {"name": "Smith, Ann"}, {"name": "Ann Jones"}, {"name": ""}, {"family": "X"}]
+    assert filters.surnames(json.dumps(authors)) == {"muller", "smith", "jones"}
+    assert filters.surnames("") == set() and filters.surnames("not json") == set()

@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import date
 
 from . import db
-from .filters import exclusion_reason
+from .filters import exclusion_reason, same_work
 from .ids import is_nerc_dataset, link_id, normalise_id
 from .relations import COUNTED_CLASSES, PRIORITY, USE_CLASSES, relation_class
 
@@ -89,9 +89,11 @@ def run_merge(con, settings, today: str | None = None) -> str:
     classed ``dataset-link``; the exclusion rules are applied; and ``counted``
     is set for included links whose relation is a citation or a supplement,
     whoever the citing work is, a NERC dataset included, as DataCite's
-    ``citationCount`` counts them. ``first_seen``
-    comes from ``link_history``. The ``links`` table is replaced in one
-    transaction.
+    ``citationCount`` counts them. A counted link that repeats a work the
+    dataset already counts under a better identifier (a preprint beside its
+    article, a record without a DOI beside the DOI) is then excluded as
+    ``same-work`` (`citations.filters.same_work`). ``first_seen`` comes from
+    ``link_history``. The ``links`` table is replaced in one transaction.
 
     Args:
         con: An open store connection.
@@ -171,6 +173,11 @@ def run_merge(con, settings, today: str | None = None) -> str:
                 "last_seen": today,
             })
 
+        # One citation per work: the preprint or the record without a DOI is kept, but excluded.
+        repeats = same_work(out, works)
+        for i in repeats:
+            out[i].update(status="excluded", exclusion_reason="same-work", counted=0)
+
         with db.transaction(con):
             con.execute("DELETE FROM links")
             con.executemany(
@@ -188,9 +195,11 @@ def run_merge(con, settings, today: str | None = None) -> str:
         for row in out:
             by_class[f"{row['relation_class']}:{row['status']}"] += 1
         db.finish_run(con, run_id, "success", rows=len(out), items=sum(len(v) for v in groups.values()), errors=0,
-                      details={"orphaned_raw_links": orphans, "sources": sorted(good), "by_class": dict(sorted(by_class.items()))})
-        log.info("merge: %d links (%d counted); %d raw links for DOIs no longer in the inventory",
-                 len(out), sum(r["counted"] for r in out), orphans)
+                      details={"orphaned_raw_links": orphans, "same_work": len(repeats), "sources": sorted(good),
+                               "by_class": dict(sorted(by_class.items()))})
+        log.info("merge: %d links (%d counted, %d excluded as the same work as another); "
+                 "%d raw links for DOIs no longer in the inventory",
+                 len(out), sum(r["counted"] for r in out), len(repeats), orphans)
         return "success"
     except Exception as error:  # noqa: BLE001
         con.rollback()

@@ -1,7 +1,7 @@
 ---
 title: Counting rules
 status: current
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Counting rules
@@ -24,7 +24,7 @@ Identifiers are normalised at harvest (`citations/ids.py`) so the same work from
 | `pmc` | `pmc:PMC` and the number | `pmc:PMC12345` |
 | `handle` | `hdl:` and the handle | `hdl:10013/epic.1` |
 
-A citing identifier equal to the dataset's own DOI is never a link. Different identifiers for the same work (a preprint and its article, a DOI and a repository URL) are **not** yet merged; see [Known limitations](#known-limitations).
+A citing identifier equal to the dataset's own DOI is never a link. Different identifiers for the same work (a preprint and its article, a DOI and a repository URL) are separate links; the one that repeats a work already counted is then excluded as `same-work` (see [One citation per work](#one-citation-per-work)).
 
 ## Relations
 
@@ -56,7 +56,7 @@ When sources disagree about one pair, the most specific class wins, in this orde
 
 **`counted`** is true for links that are *included* and whose relation is a citation or a supplement: class `citation` or `supplement`, or a `dataset-link` whose relation is one. Who the citing work is doesn't matter: another NERC dataset citing a dataset counts, as it does in DataCite's `citationCount` (it was not counted before December 2026). Catalogues and the widget should show the rest as related datasets and documents, never in the citation count; `dataset-link` lets them show which citations come from other NERC datasets.
 
-**Preprints** are counted like any other citing work, whether or not they have since been published. A preprint and the article it became are not yet merged, so a dataset cited by both is counted twice (see [Known limitations](#known-limitations)).
+**Preprints** are counted like any other citing work. When a dataset is linked to both a preprint and the article it became, only the article is counted (see [One citation per work](#one-citation-per-work)); a preprint with no published version is counted.
 
 ## Exclusions
 
@@ -70,8 +70,23 @@ A link is **excluded**, but still published, when the first of these rules appli
 | `conference-abstract` | an EGU General Assembly abstract (`10.5194/egusphere-egu...`). Other EGUsphere DOIs are preprints and are counted |
 | `gbif-download` | a GBIF download DOI (`10.15468/...`) |
 | `predates-data` | the work was issued **two or more years** before the dataset's publication year. Applies to `citation`, `supplement`, `documentation` and `other` links only; a work with no known year is kept |
+| `same-work` | the link repeats a work the dataset already counts under a better identifier: a preprint beside the article it became, or a record without a DOI beside the work's DOI. Checked last, among links that would otherwise be counted; see [One citation per work](#one-citation-per-work) |
 
 A year either way is normal (preprints, online-first articles, data deposited after acceptance), so only a gap of two years or more is excluded. The tolerance is the `predates_tolerance_years` setting.
+
+### One citation per work
+
+The same work can reach a dataset under two identifiers:
+
+- a preprint and the article it became, such as a Copernicus discussion paper and its final paper (`essd-2025-67` and `essd-18-1243-2026`), or an EGUsphere, bioRxiv, Research Square or EarthArXiv preprint;
+- a record without a DOI, such as an OpenAIRE record or a repository handle or URL, beside the work's DOI.
+
+Among a dataset's counted links, two are the **same work** when:
+
+- their titles match, ignoring case, punctuation and spacing, and are at least 20 characters long (shorter titles are too generic);
+- and their authors have a surname in common, or either lists no authors.
+
+The best form is counted. A published work's DOI comes first, then a preprint's DOI (work type `posted-content`), then anything else. The other link is published with `status = excluded` and `exclusion_reason = same-work`, so it is not lost. Two published DOIs, or two preprints, are never merged, because different works can share a title: an article and its conference abstract, or two editions of a report. The rule is `citations.filters.same_work`.
 
 ## First and last seen
 
@@ -79,16 +94,8 @@ A year either way is normal (preprints, online-first articles, data deposited af
 
 ## Known limitations
 
-**The same work under two identifiers is counted twice.** Links are de-duplicated on normalised identifiers, so different spellings of one DOI or URL become one link. Different identifiers for one work are not merged. Matching titles within each dataset in the October 2026 results found about 520 extra counted links (about 6%). Most are one of three kinds:
+**Some works are still counted twice.** [One citation per work](#one-citation-per-work) matches titles, so it misses:
 
-- **A preprint and its published article** (about 370 links). Most are Copernicus discussion papers and their final papers, such as `essd-2025-67` and `essd-18-1243-2026`. The rest are on servers such as bioRxiv, Research Square and EarthArXiv.
-- **A DOI and the same work as an OpenAIRE or repository URL** (about 85 links).
-- **Version DOIs of one Zenodo or figshare record** (about 20 links).
-
-The planned fix:
-
-1. Link a preprint to its article using Crossref's `is-preprint-of` relation. Copernicus deposits it, but some preprint servers don't, so where it is missing, fall back to a matching title and first author within one dataset.
-2. Count the published version, and publish the preprint link as excluded with its own `exclusion_reason`.
-3. Keep counting a preprint that has no published version.
-
-This is the top item in the [backlog](../4-roadmap/backlog.md).
+- **Version DOIs of one Zenodo or figshare record** (about 20 links). Both are published DOIs, which are never merged.
+- **A preprint whose title changed** before it was published. Crossref's `is-preprint-of` relation, which Copernicus deposits, could link these; see the [backlog](../4-roadmap/backlog.md).
+- **Works with titles under 20 characters.**
