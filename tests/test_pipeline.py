@@ -54,7 +54,7 @@ RECORDS = [
     record(B, PDC, 2021, related=[
         ("IsDocumentedBy", "DOI", A),                         # documented by another NERC dataset: related, not counted
     ]),
-    record(C, PDC, 2019),
+    record(C, PDC, 2018),                                   # two years older than A, which it cites
 ]
 
 
@@ -365,7 +365,7 @@ def test_full_run(con, settings):
     datasets = {r["doi"]: r for r in read_csv(settings.v4_dir / "datasets.csv")}
     assert len(datasets) == 3                       # the repeated record of B is dropped
     assert datasets[A]["data_centre"] == "NGDC" and datasets[A]["counted_citations"] == "5"   # dataset C's citation included
-    assert datasets[A]["first_cited"] == "2019"   # dataset C, published in 2019, cites it
+    assert datasets[A]["first_cited"] == "2018"   # dataset C, two years older, cites it: not excluded as pre-dating
     assert datasets[B]["excluded_links"] == "2" and datasets[B]["counted_citations"] == "2"   # the article and the policy
 
     works = {r["citing_id"]: r for r in read_csv(settings.v4_dir / "works.csv")}
@@ -400,6 +400,8 @@ def test_full_run(con, settings):
     assert list(v3[0].keys()) == V3_COLUMNS and len(v3) == 7
     assert {r["data_publisher"] for r in v3} == {"National Geoscience Data Centre (NGDC)", "Polar Data Centre (PDC)"}
     assert all(r["date_added"] == "2026-10-11" for r in v3)
+    # Only Crossref's data citations found article Z: labelled as the v3 notebooks label them.
+    assert {r["publication_doi"]: r["citation_event_source"] for r in v3}["10.1234/article-z"] == "crossref-datacitations"
     grouped = json.loads((settings.v3_dir / "latest_results.json").read_text())
     assert sum(len(v) for v in grouped.values()) == 7
     filtered = read_csv(settings.v3_dir / "filtered_out_df.csv")

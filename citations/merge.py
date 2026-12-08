@@ -151,6 +151,9 @@ def run_merge(con, settings, today: str | None = None) -> str:
                 sources.add(label)
                 source_relations[label].add(r["source_relation"])
             dataset = datasets[data_doi]
+            # klass is dataset-link for another NERC dataset, so the pre-dates rule
+            # (USE_CLASSES only) leaves it out: a dataset's year is when it was first
+            # published, and a data centre can add a citation to its record later.
             reason = exclusion_reason(data_doi, citing_id, klass, works.get(citing_id), dataset["publication_year"],
                                       settings.predates_tolerance_years)
             status = "excluded" if reason else "included"

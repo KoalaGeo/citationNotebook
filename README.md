@@ -49,7 +49,7 @@ A link is **excluded**, but still published with its reason, when:
 - it is a comment or reply, or a peer review;
 - it is an EGU General Assembly abstract (EGUsphere preprints are counted);
 - it is a GBIF download;
-- the work was issued two or more years before the dataset;
+- the work was issued two or more years before the dataset (not checked for another NERC dataset, whose record can gain a citation after it was first published);
 - it repeats a work the dataset already counts: a preprint beside the article it became, or a record without a DOI beside the work's DOI (titles match and the authors share a surname). The article or the DOI is counted.
 
 ## Output

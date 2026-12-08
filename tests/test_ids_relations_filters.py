@@ -115,6 +115,12 @@ def test_predates_only_applies_to_uses_of_the_data():
     assert reason(work={"issued": "2001"}, relation_class="version-or-part") is None
 
 
+def test_predates_does_not_apply_to_another_nerc_dataset():
+    """Another NERC dataset is not checked: its record can gain a citation long after it was first published."""
+    assert reason(citing_id="10.5285/older", work={"issued": "2015"}, relation_class="dataset-link") is None
+    assert reason(citing_id="10.1/older", work={"issued": "2015"}) == "predates-data"
+
+
 @pytest.mark.parametrize("kw, expected", [
     (dict(citing_id="10.5285/d"), "self-link"),
     (dict(work={"title": "Comment on essd-2021-65", "issued": "2021"}), "comment"),

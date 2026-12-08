@@ -45,7 +45,10 @@ V3_FILTERED_COLUMNS = ["data_doi", "data_publisher", "data_title", "data_publica
 # data_publication_year, and its placeholder text where a value is missing (never empty or null).
 V3_NO_TITLE = "No title given"
 V3_MISSING = "Info not given"
-LEGACY_SOURCE = {"datacite": "datacite", "scholexplorer": "scholex", "overton": "overton", "crossref": "crossref"}
+# citation_event_source labels. Crossref data citations are "crossref-datacitations", as in the v3
+# notebooks: there "crossref" is DataCite's label for journal reference lists Crossref deposits.
+LEGACY_SOURCE = {"datacite": "datacite", "scholexplorer": "scholex", "overton": "overton",
+                 "crossref": "crossref-datacitations"}
 
 
 class PublishBlocked(RuntimeError):
@@ -266,7 +269,8 @@ def v3_rows(data: dict) -> tuple[list[dict], list[dict]]:
     for link in data["links"]:
         ds, work = datasets[link["data_doi"]], works.get(link["citing_id"], {})
         legacy = sorted({LEGACY_SOURCE.get(s.split(":")[0], s) for s in link["sources"]})
-        source = next((s for s in ("datacite", "scholex", "overton", "crossref") if s in legacy), legacy[0])
+        source = next((s for s in ("datacite", "scholex", "overton", "crossref-datacitations") if s in legacy),
+                      legacy[0])
         pub_authors = _authors_names(work.get("authors"))
         publisher = ds["data_centre_name"] or ds["publisher"] or UNKNOWN_CENTRE_NAME
         issued = work.get("issued")
