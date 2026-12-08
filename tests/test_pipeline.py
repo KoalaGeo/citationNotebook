@@ -16,6 +16,7 @@ from citations.works import run_works
 from conftest import FakeClient, make_ctx
 
 A, B, C = "10.5285/aaaa-ngdc", "10.5285/bbbb-pdc", "10.5285/cccc-pdc"
+SEA_ICE = "Sea ice thickness in the Weddell Sea, 2019-2021"   # one work, as a preprint and an article
 
 
 def record(doi, publisher, year, citations=0, related=()):
@@ -140,7 +141,12 @@ class World:
                     self._link("IsRelatedTo", "IsSourceOf", "doi", "10.1234/derived", "Derived"),
                 ]
             elif doi == B:
-                links = [self._link("IsRelatedTo", "cites", "doi", "10.1234/old-paper", "Old paper", "2015")]
+                links = [
+                    self._link("IsRelatedTo", "cites", "doi", "10.1234/old-paper", "Old paper", "2015"),
+                    # A preprint and the article it became: one work, counted once, as the article.
+                    self._link("IsRelatedTo", "cites", "doi", "10.1234/sea-ice-preprint", SEA_ICE, "2021"),
+                    self._link("IsRelatedTo", "cites", "doi", "10.1234/sea-ice-paper", SEA_ICE, "2022"),
+                ]
         return {"totalLinks": len(links), "totalPages": 1 if links else 0, "result": links}
 
     @staticmethod
@@ -226,10 +232,12 @@ class World:
         if doi in self.crossref_fail:
             raise HttpError("HTTP 503")
         known = {"10.1234/article-x": [2021, 5, 1], "10.1234/meta-paper": [2020], "10.1234/article-z": [2022, 2],
-                 "10.1234/old-paper": [2015]}
+                 "10.1234/old-paper": [2015], "10.1234/sea-ice-preprint": [2021], "10.1234/sea-ice-paper": [2022]}
         if doi not in known:
             return None
-        return {"message": {"title": [doi.split("/")[1].title()], "type": "journal-article", "issued": {"date-parts": [known[doi]]},
+        title = SEA_ICE if doi.startswith("10.1234/sea-ice-") else doi.split("/")[1].title()
+        kind = "posted-content" if doi.endswith("-preprint") else "journal-article"
+        return {"message": {"title": [title], "type": kind, "issued": {"date-parts": [known[doi]]},
                             "container-title": ["Journal X"], "publisher": "Pub", "author": [{"given": "Ann", "family": "Smith"}]}}
 
     def client(self):
@@ -347,6 +355,10 @@ def test_full_run(con, settings):
     old = links[(B, "10.1234/old-paper")]
     assert old["status"] == "excluded" and old["exclusion_reason"] == "predates-data"
     assert (A, "10.9999/outgoing") not in links and (A, "10.1234/derived") not in links
+    # A preprint beside the article it became: the article counts, the preprint is published as excluded.
+    assert links[(B, "10.1234/sea-ice-paper")]["counted"] == "true"
+    preprint = links[(B, "10.1234/sea-ice-preprint")]
+    assert preprint["status"] == "excluded" and preprint["exclusion_reason"] == "same-work" and preprint["counted"] == "false"
     assert {k for k in links if k[1] == "https://gov.example/policy.pdf"} == {(A, "https://gov.example/policy.pdf"),
                                                                               (B, "https://gov.example/policy.pdf")}
 
@@ -354,7 +366,7 @@ def test_full_run(con, settings):
     assert len(datasets) == 3                       # the repeated record of B is dropped
     assert datasets[A]["data_centre"] == "NGDC" and datasets[A]["counted_citations"] == "5"   # dataset C's citation included
     assert datasets[A]["first_cited"] == "2019"   # dataset C, published in 2019, cites it
-    assert datasets[B]["excluded_links"] == "1"
+    assert datasets[B]["excluded_links"] == "2" and datasets[B]["counted_citations"] == "2"   # the article and the policy
 
     works = {r["citing_id"]: r for r in read_csv(settings.v4_dir / "works.csv")}
     assert works["10.1234/article-x"]["issued"] == "2021-05-01" and works["10.1234/article-x"]["issued_precision"] == "day"
@@ -371,7 +383,8 @@ def test_full_run(con, settings):
     assert all("Info not given" not in json.dumps(w) for w in works.values())
 
     manifest = json.loads((settings.v4_dir / "manifest.json").read_text())
-    assert manifest["counts"]["counted_links"] == 6
+    assert manifest["counts"]["counted_links"] == 7
+    assert manifest["counts"]["exclusions"] == {"predates-data": 1, "same-work": 1}
     assert manifest["reconciliation"]["incomplete_datasets"] == 0
     assert manifest["guards"]["problems"] == []
     # Readers fetch the files one by one; the hashes let them check they got one consistent set.
@@ -384,13 +397,13 @@ def test_full_run(con, settings):
 
     # v3 compatibility: the same 18 columns, counted links only, JSON grouped by data centre.
     v3 = read_csv(settings.v3_dir / "latest_results.csv", encoding="utf-8-sig")
-    assert list(v3[0].keys()) == V3_COLUMNS and len(v3) == 6
+    assert list(v3[0].keys()) == V3_COLUMNS and len(v3) == 7
     assert {r["data_publisher"] for r in v3} == {"National Geoscience Data Centre (NGDC)", "Polar Data Centre (PDC)"}
     assert all(r["date_added"] == "2026-10-11" for r in v3)
     grouped = json.loads((settings.v3_dir / "latest_results.json").read_text())
-    assert sum(len(v) for v in grouped.values()) == 6
+    assert sum(len(v) for v in grouped.values()) == 7
     filtered = read_csv(settings.v3_dir / "filtered_out_df.csv")
-    assert [r["pub_doi"] for r in filtered] == ["10.1234/old-paper"]          # the excluded link
+    assert sorted(r["pub_doi"] for r in filtered) == ["10.1234/old-paper", "10.1234/sea-ice-preprint"]   # the excluded links
 
 
 def test_first_seen_survives_and_seeds_from_v3(con, settings):

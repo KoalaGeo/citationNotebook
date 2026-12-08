@@ -1,7 +1,7 @@
 ---
 title: Backlog
 status: current
-updated: 2026-11-26
+updated: 2026-12-08
 ---
 
 # Backlog
@@ -10,21 +10,21 @@ updated: 2026-11-26
 
 | # | Item | Priority | Status |
 | --- | --- | --- | --- |
-| 1 | Merge a preprint with its published article | High | 📋 |
+| 1 | Link a retitled preprint to its article with Crossref's `is-preprint-of` | Medium | 💡 |
 | 2 | Move the EDS citation API to `Results/v4`, then retire `Results/v3` | High | 📋 |
 | 3 | Rotate the old Overton API key | High | 📋 |
-| 4 | Merge other duplicate identifiers for one work | Medium | 📋 |
+| 4 | Merge version DOIs of one Zenodo or figshare record | Low | 💡 |
 | 5 | Fewer Scholexplorer requests | Low | 💡 |
 | 6 | Publish these docs as a site | Low | 💡 |
 | 7 | Remove the unused `PublishBlocked` exception | Low | 📋 |
 
 Status: 📋 planned, 💡 idea.
 
-## 1. Merge a preprint with its published article
+## 1. Link a retitled preprint to its article
 
-About 370 counted links in the October 2026 results are a preprint and the article it became, both linked to the same dataset. Link the two with Crossref's `is-preprint-of` relation, falling back to a matching title and first author within one dataset; count the published version and publish the preprint link as excluded with its own reason; keep counting a preprint with no published version. See [Known limitations](../2-specification/counting-rules.md#known-limitations).
+A preprint and the article it became count once when their titles match ([One citation per work](../2-specification/counting-rules.md#one-citation-per-work), December 2026). A preprint whose title changed before publication is still counted beside its article. Crossref's `is-preprint-of` relation, which Copernicus deposits, could link these too. Check first how many such pairs there are.
 
-Affects: a new `exclusion_reason`, `merge.py`, the counting rules, and every consumer's counts.
+Affects: `citations/filters.py`, the Crossref metadata fetched in `works.py`, and the counting rules.
 
 ## 2. Move the EDS citation API to `Results/v4`, then retire `Results/v3`
 
@@ -34,9 +34,9 @@ Affects: a new `exclusion_reason`, `merge.py`, the counting rules, and every con
 
 v3 had the Overton key in its code, so it is in the git history. The v4 pipeline reads a new key from the `OVERTON_API_KEY` secret; the old one should be revoked.
 
-## 4. Merge other duplicate identifiers for one work
+## 4. Merge version DOIs of one Zenodo or figshare record
 
-About 85 counted links are a DOI and the same work as an OpenAIRE or repository URL, and about 20 are version DOIs of one Zenodo or figshare record.
+About 20 counted links are version DOIs of one Zenodo or figshare record citing the same dataset. Both are published DOIs, so [One citation per work](../2-specification/counting-rules.md#one-citation-per-work) never merges them. Zenodo's concept DOI (`IsVersionOf`) could. (A DOI beside an OpenAIRE or repository record of the same work has been counted once since December 2026.)
 
 ## 5. Fewer Scholexplorer requests
 

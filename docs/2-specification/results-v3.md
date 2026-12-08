@@ -1,7 +1,7 @@
 ---
 title: Results/v3 (deprecated)
 status: current
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Results/v3 (deprecated)
@@ -43,6 +43,7 @@ From v4's data, after the guards pass:
 Consumers may notice:
 
 - **Fewer, more accurate rows.** Similarity and version links are no longer in it. Citations between NERC datasets still are, as DataCite counts them.
+- **One row per work.** A preprint beside the article it became, or a record without a DOI beside the work's DOI, is one row, for the article or the DOI; the other is in `filtered_out_df.csv`.
 - EGUsphere preprints (`10.5194/egusphere-2023-...`) are in it. v3 excluded every EGUsphere DOI as a conference abstract; only EGU General Assembly abstracts are excluded now.
 - `publication_date` is ISO 8601 at the precision known (was D/M/YYYY).
 - `publication_authors` is a list of `"Family, Given"` strings for every source (DataCite rows were a list of `[given, family]` pairs). A work with no authors has `[]` (was `Info not given` or `not a doi`).

@@ -1,7 +1,7 @@
 ---
 title: Merge and classification
 status: current
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Merge and classification
@@ -16,9 +16,10 @@ updated: 2026-12-07
 4. A link of a "use" class (citation, supplement, documentation, other) to another NERC dataset becomes `dataset-link`, which says who the citing work is.
 5. Applies the exclusion rules, using the citing work's metadata and the dataset's year.
 6. Sets `counted` for included links whose relation is a citation or a supplement, a `dataset-link` included, as DataCite's `citationCount` counts them.
-7. Lists every source that found the link in `sources`, and each one's raw relations in `source_relations`.
-8. Takes `first_seen` from `link_history`, or today for a new link; sets `last_seen` to today.
-9. Replaces the `links` table and updates `link_history` in one transaction.
+7. Excludes, as `same-work`, a counted link that repeats a work the dataset already counts under a better identifier: a preprint beside its article, or a record without a DOI beside the DOI (`citations.filters.same_work`).
+8. Lists every source that found the link in `sources`, and each one's raw relations in `source_relations`.
+9. Takes `first_seen` from `link_history`, or today for a new link; sets `last_seen` to today.
+10. Replaces the `links` table and updates `link_history` in one transaction.
 
 The rules themselves are in [Counting rules](../2-specification/counting-rules.md).
 

@@ -1,7 +1,7 @@
 ---
 title: Current status
 status: current
-updated: 2026-11-26
+updated: 2026-12-08
 ---
 
 # Current status
@@ -21,4 +21,4 @@ updated: 2026-11-26
 
 ## Next 📋
 
-See the [backlog](backlog.md). The first items are merging preprints with their published articles, and moving the EDS citation API to `Results/v4` so `Results/v3` can be retired.
+See the [backlog](backlog.md). The first item is moving the EDS citation API to `Results/v4`, so `Results/v3` can be retired.

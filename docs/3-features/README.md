@@ -1,7 +1,7 @@
 ---
 title: Features overview
 status: current
-updated: 2026-11-26
+updated: 2026-12-08
 ---
 
 # Features overview
@@ -21,7 +21,7 @@ updated: 2026-11-26
 | Guards before publishing; v4 and v3-compatible results; manifest with file hashes | ✅ | [Publishing and guards](publishing-and-guards.md) | `citations/publish.py`, `guards.py` |
 | Reconciliation with DataCite's `citationCount` | ✅ | [Reconciliation](reconciliation.md) | `citations/reconcile.py` |
 | Validation, overview and comparison notebook | ✅ | [Inspection notebook](inspect-notebook.md) | `inspect_results.ipynb` |
-| Merging a preprint with its published article | 📋 | [Backlog](../4-roadmap/backlog.md) | |
+| One citation per work: a preprint beside its article, a record without a DOI beside the DOI | ✅ | [Counting rules](../2-specification/counting-rules.md#one-citation-per-work) | `citations/filters.py` |
 
 Status: ✅ complete, 🔄 in progress, 📋 planned.
 
