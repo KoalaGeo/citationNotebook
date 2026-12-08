@@ -33,6 +33,33 @@ def test_parse_info_keeps_the_placeholders():
                       "pub_publisher": "Info not given", "pub_type": "Info not given"}
 
 
+def test_metadata_is_asked_for_as_csl_json_so_datacite_works_have_it():
+    """The lookup asks for CSL JSON, which DataCite answers too, so a NERC dataset gets its title, type and year."""
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"type": "dataset", "title": "Sea ice thickness from upward-looking sonar",
+                    "issued": {"date-parts": [[2021]]}, "author": [{"given": "Ann", "family": "Smith"}],
+                    "publisher": "NERC EDS UK Polar Data Centre"}
+
+    class Session:
+        def get(self, url, headers=None, timeout=None):
+            self.headers = headers
+            return Response()
+
+    class Limiter:
+        def wait(self):
+            pass
+
+    session = Session()
+    parsed = info.fetch_info(session, "https://doi.org/10.5285/abc", Limiter())
+    assert session.headers == {"Accept": "application/vnd.citationstyles.csl+json"}
+    assert parsed == {"pub_title": "Sea ice thickness from upward-looking sonar", "pub_date": "2021",
+                      "pub_authors": [["Ann", "Smith"]], "pub_publisher": "NERC EDS UK Polar Data Centre",
+                      "pub_type": "dataset"}
+
+
 def test_each_doi_is_looked_up_once_and_rows_are_not_repeated(monkeypatch):
     """Three rows sharing a DOI cost one lookup and stay three rows; a URL is 'not a doi'."""
     looked_up = []
