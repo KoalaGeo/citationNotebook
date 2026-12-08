@@ -80,6 +80,16 @@ def test_the_same_work_twice_is_filtered_out():
     assert filtered["pub_doi"].tolist() == ["10.5194/essd-2025-67"]
 
 
+def test_an_older_nerc_dataset_citing_another_is_not_checked_for_predating():
+    """A NERC dataset older than the dataset it cites is kept, as in v4; an article as old is still filtered out."""
+    older = dict(relation_type="IsRelatedTo/cites", source_id="scholex", publicationYear="2018",
+                 data_publication_year=2021.0)
+    kept, filtered = kept_and_filtered(row(pub_doi="10.5285/older-dataset", **older))
+    assert len(kept) == 1 and filtered == []
+    kept, filtered = kept_and_filtered(row(pub_doi="10.1/older-paper", **older))
+    assert kept == [] and len(filtered) == 1
+
+
 def test_a_nerc_dataset_citing_another_is_kept():
     """Another NERC dataset citing the dataset counts, as in DataCite's citationCount; a similar one doesn't."""
     kept, filtered = kept_and_filtered(row(relation_type="IsRelatedTo/cites", source_id="scholex", pub_doi="10.5285/other"))

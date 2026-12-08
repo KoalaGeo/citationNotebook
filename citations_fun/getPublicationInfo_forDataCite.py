@@ -1,6 +1,6 @@
 """Title, authors, date, publisher and type of each publication in the DataCite results.
 
-Two fixes, with the output columns and placeholder values unchanged:
+Three fixes, with the output columns and placeholder values unchanged:
 
 - Each DOI is looked up once, a few at a time within the rate limit. It was
   looked up once per row (16,976 rows for 1,492 DOIs in November 2026), with
@@ -9,6 +9,10 @@ Two fixes, with the output columns and placeholder values unchanged:
   the date the DOI was registered, which can be months or years later.
   A full date is still written D/M/YYYY; a year, or a year and month, is
   written ``YYYY`` or ``YYYY-MM`` rather than mis-formatted.
+- Metadata is asked for as CSL JSON, which Crossref and DataCite both return.
+  It was asked for as ``application/json``, which only Crossref answers: for a
+  DataCite DOI, a NERC dataset among them, doi.org sent the landing page, so
+  every DataCite-registered work had no title, type, authors or date.
 """
 
 import pandas as pd
@@ -18,6 +22,8 @@ from citations_fun.checkResults import check_error_rate
 
 FAILED = "API request failed"
 MISSING = "Info not given"
+# The content type both registration agencies return metadata in (CSL JSON).
+CSL_JSON = "application/vnd.citationstyles.csl+json"
 
 
 def format_date(parts):
@@ -91,7 +97,7 @@ def parse_info(data):
 
 
 def fetch_info(session, pubdoi, limiter):
-    """Look up one publication by DOI content negotiation.
+    """Look up one publication by DOI content negotiation, as CSL JSON.
 
     Args:
         session: The requests session.
@@ -105,7 +111,7 @@ def fetch_info(session, pubdoi, limiter):
         requests.RequestException: If the request fails after retries.
     """
     limiter.wait()
-    r = session.get(pubdoi, headers={"Accept": "application/json"}, timeout=60)
+    r = session.get(pubdoi, headers={"Accept": CSL_JSON}, timeout=60)
     try:
         data = r.json() if r.status_code == 200 else {}
     except ValueError:

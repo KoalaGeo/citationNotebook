@@ -1,7 +1,7 @@
 import pandas as pd
 
 from citations_fun.mergeCitations import drop_same_work
-from citations_fun.relationClasses import is_counted
+from citations_fun.relationClasses import NERC_PREFIX, is_counted
 
 # A publication this many years or more older than the dataset is excluded.
 PREDATES_TOLERANCE_YEARS = 2
@@ -75,9 +75,13 @@ def filterCitations(nerc_citations_df):
     #    more is excluded; any earlier year used to be.
     #    Coerce both years to numeric; unparseable -> NaN. NaN comparisons are
     #    False, so rows with an unknown year are kept (not dropped).
+    #    Another NERC dataset is not checked, as in v4: its year is when it was
+    #    first published, and a data centre can add a citation to its record
+    #    later (a dataset that keeps growing, a new version under the same DOI).
     pub_year = pd.to_numeric(df["publicationYear"], errors="coerce")
     data_year = pd.to_numeric(df["data_publication_year"], errors="coerce")
-    predates_data = (data_year - pub_year) >= PREDATES_TOLERANCE_YEARS
+    nerc_dataset = df["pub_doi"].astype(str).str.lower().str.startswith(NERC_PREFIX)
+    predates_data = ((data_year - pub_year) >= PREDATES_TOLERANCE_YEARS) & ~nerc_dataset
     filtered_out_parts.append(df[predates_data])
     df = df[~predates_data]
 
