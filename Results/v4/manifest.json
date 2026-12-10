@@ -1,8 +1,8 @@
 {
   "schema": "nerc-eds-citations/v4",
-  "generated_at": "2026-10-25T06:54:20Z",
+  "generated_at": "2026-12-10T14:05:42Z",
   "code_version": "4.0.0",
-  "git_commit": "ba805efa85a38fb2ce3dd2e106b7e97d1f383e28",
+  "git_commit": "ca2fc792c3976e6c41caa111a324f9807c6dce56",
   "client_id": "bl.nerc",
   "settings": {
     "predates_tolerance_years": 2,
@@ -14,108 +14,109 @@
     "inventory": {
       "required": true,
       "latest_status": "success",
-      "latest_run_id": 37,
+      "latest_run_id": 1,
       "latest_message": null,
-      "good_run_id": 37,
-      "good_finished_at": "2026-10-25T06:14:32Z",
-      "good_rows": 6397,
-      "age_days": 0.03,
+      "good_run_id": 1,
+      "good_finished_at": "2026-12-10T09:55:38Z",
+      "good_rows": 6473,
+      "age_days": 0.17,
       "stale": false
     },
     "datacite": {
       "required": true,
       "latest_status": "success",
-      "latest_run_id": 39,
+      "latest_run_id": 2,
       "latest_message": null,
-      "good_run_id": 39,
-      "good_finished_at": "2026-10-25T06:32:20Z",
-      "good_rows": 13579,
-      "age_days": 0.02,
+      "good_run_id": 2,
+      "good_finished_at": "2026-12-10T10:18:31Z",
+      "good_rows": 13911,
+      "age_days": 0.16,
       "stale": false
     },
     "scholexplorer": {
       "required": true,
       "latest_status": "success",
-      "latest_run_id": 38,
+      "latest_run_id": 5,
       "latest_message": null,
-      "good_run_id": 38,
-      "good_finished_at": "2026-10-25T06:27:12Z",
-      "good_rows": 20834,
-      "age_days": 0.02,
+      "good_run_id": 5,
+      "good_finished_at": "2026-12-10T10:08:48Z",
+      "good_rows": 24122,
+      "age_days": 0.16,
       "stale": false
     },
     "overton": {
       "required": false,
       "latest_status": "success",
-      "latest_run_id": 40,
+      "latest_run_id": 3,
       "latest_message": null,
-      "good_run_id": 40,
-      "good_finished_at": "2026-10-25T06:15:01Z",
-      "good_rows": 302,
-      "age_days": 0.03,
+      "good_run_id": 3,
+      "good_finished_at": "2026-12-10T09:56:09Z",
+      "good_rows": 310,
+      "age_days": 0.17,
       "stale": false
     },
     "crossref": {
       "required": false,
       "latest_status": "success",
-      "latest_run_id": 41,
+      "latest_run_id": 4,
       "latest_message": null,
-      "good_run_id": 41,
-      "good_finished_at": "2026-10-25T06:54:11Z",
-      "good_rows": 3521,
-      "age_days": 0.0,
+      "good_run_id": 4,
+      "good_finished_at": "2026-12-10T12:00:57Z",
+      "good_rows": 3644,
+      "age_days": 0.09,
       "stale": false
     }
   },
   "counts": {
-    "datasets": 6397,
+    "datasets": 6473,
     "datasets_by_centre": {
-      "BODC": 888,
-      "CEDA": 1433,
-      "EIDC": 2321,
-      "NGDC": 672,
-      "PDC": 1077,
+      "BODC": 907,
+      "CEDA": 1440,
+      "EIDC": 2346,
+      "NGDC": 684,
+      "PDC": 1090,
       "unknown": 6
     },
-    "datasets_cited": 2139,
-    "links": 28166,
-    "counted_links": 8353,
+    "datasets_cited": 2579,
+    "links": 30414,
+    "counted_links": 11764,
     "links_by_class": {
-      "citation": 13240,
-      "dataset-link": 1883,
-      "documentation": 2297,
+      "citation": 15444,
+      "dataset-link": 1922,
+      "documentation": 2314,
       "other": 2,
       "similarity": 8457,
-      "supplement": 179,
-      "version-or-part": 2108
+      "supplement": 149,
+      "version-or-part": 2126
     },
     "links_by_status": {
-      "excluded": 5154,
-      "included": 23012
+      "excluded": 5836,
+      "included": 24578
     },
     "exclusions": {
-      "comment": 273,
-      "conference-abstract": 202,
+      "comment": 410,
+      "conference-abstract": 114,
       "gbif-download": 4379,
-      "peer-review": 7,
-      "predates-data": 293
+      "peer-review": 20,
+      "predates-data": 252,
+      "same-work": 661
     },
     "links_by_source": {
-      "crossref": 2594,
-      "datacite": 11202,
-      "overton": 302,
-      "scholexplorer": 20608
+      "crossref": 2704,
+      "datacite": 11428,
+      "overton": 310,
+      "scholexplorer": 23891
     },
-    "works": 15994
+    "works": 17612
   },
   "reconciliation": {
-    "datacite_cited_datasets": 1660,
-    "datacite_citations": 6002,
-    "datacite_links_harvested": 6003,
-    "incomplete_datasets": 27,
-    "incomplete_share": 0.0163,
-    "pipeline_counted_citations": 8353,
-    "pipeline_cited_datasets": 2139
+    "datacite_cited_datasets": 1718,
+    "datacite_citations": 6253,
+    "datacite_links_harvested": 6241,
+    "incomplete_datasets": 47,
+    "incomplete_share": 0.0274,
+    "pipeline_counted_citations": 11764,
+    "pipeline_cited_datasets": 2579
   },
   "guards": {
     "problems": [],
@@ -123,37 +124,37 @@
     "forced": false
   },
   "v3_compat": {
-    "latest_results_rows": 8353,
-    "filtered_out_rows": 5154
+    "latest_results_rows": 11764,
+    "filtered_out_rows": 5836
   },
   "files": {
     "datasets.csv": {
-      "sha256": "998ac506d97c6d8f0b48fcf76fc30bd01385b1c24b5772ed65042017e4c3af1b",
-      "bytes": 4987635
+      "sha256": "cf54699ae96bc45e7fab694edd793d1c854e0f955f2ba727b3ff8f73d0413265",
+      "bytes": 5047737
     },
     "datasets.json": {
-      "sha256": "389cda5ef4e1e204a58e8db3969f9ae53eb517de05cee499d2f23965a19123ae",
-      "bytes": 6211981
+      "sha256": "eb8ade7993cd142f4341eddca99f38d7ad7b084807bc517a5e714d2e361a68ac",
+      "bytes": 6286113
     },
     "links.csv": {
-      "sha256": "c7020783dc2b5891fe840f6f1c0951d19a3b3fcbccd26adf35743385da276bc6",
-      "bytes": 8405054
+      "sha256": "05774c1555d508ff98d66c6a5ccd5e3fd7b31066ac1b95d67cb1349467960925",
+      "bytes": 9049139
     },
     "links.jsonl": {
-      "sha256": "c755d5feda6e65b4fb1b08597e7655f66290e21ec01d7838f4fc0d0219f286d1",
-      "bytes": 14882797
+      "sha256": "766248ff5def4eb213d85ebcdf9155f961eda8c7b7aa72e24e06ab69b1e90e6c",
+      "bytes": 16038532
     },
     "works.csv": {
-      "sha256": "072f4efb261844540260b4df42e4648483e8891d7041b646a9afd5e6676d1f2d",
-      "bytes": 10571547
+      "sha256": "8ed46d59a703dd470f67f8f330b4c5ed9f3c500855faabb939b66c311d0c714f",
+      "bytes": 12071351
     },
     "works.json": {
-      "sha256": "e95bd2175b8cee770d599804eea6c67c5310b67b62ffad41f0cf0cb35d952d30",
-      "bytes": 13355852
+      "sha256": "6b6a2c3a8d922df30b7abea339b85521ddf5febf12431e89094cebfa70ead509",
+      "bytes": 15091270
     },
     "reconciliation.csv": {
-      "sha256": "ff7ffb348271dcd941a3685a1d6209e992423edd103b9a98604b816de69f828a",
-      "bytes": 172976
+      "sha256": "066eba90812bc88dc9d835d6c768a27c47b09a192143f43c9115aa9297a7867b",
+      "bytes": 193460
     }
   }
 }
